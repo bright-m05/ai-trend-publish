@@ -10,6 +10,7 @@ import {
 } from "@trendpublish/contracts";
 import { decodeXmlEntities, filterCandidatesByTimeRange } from "#connectors";
 import type { ResearchCandidate } from "../extensions.ts";
+import { TRENDING_SOURCE_PACKS } from "./trending-source-packs.ts";
 
 type Node = DefaultTreeAdapterTypes.Node;
 type Element = DefaultTreeAdapterTypes.Element;
@@ -232,6 +233,7 @@ export const SOURCE_PACKS: readonly SourcePackDefinition[] = [
       },
     ],
   },
+  ...TRENDING_SOURCE_PACKS,
 ];
 
 export function findSourcePack(packId: string): SourcePackDefinition | undefined {

@@ -51,7 +51,7 @@ describe("onboarding model presets, starter packs, and extension bridge helpers"
   });
 
   test("starter packs build complete zero-destination content plans and pair code formatter trims slashes", () => {
-    expect(ONBOARDING_STARTER_PACKS).toHaveLength(4);
+    expect(ONBOARDING_STARTER_PACKS).toHaveLength(6);
     const plan = buildStarterContentPlanPayload(ONBOARDING_STARTER_PACKS[0]!, {
       identityId: "id-1",
       sourceIds: ["src-1", "src-2"],

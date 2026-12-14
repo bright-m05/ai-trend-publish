@@ -95,6 +95,48 @@ export const ONBOARDING_STARTER_PACKS: readonly OnboardingStarterPack[] = [
       forbiddenTopics: ["空泛鸡汤", "未经查证的二手转述"],
     },
   },
+  {
+    id: "cn-hot-topics",
+    name: "全网热点 · 跨平台热榜",
+    badge: "4 主榜 · 6 辅榜",
+    summary:
+      "优先看微博、百度、今日头条和公众号 24h 热文的同题热点，再用抖音、知乎、腾讯新闻、澎湃、凤凰网和小红书补角度。",
+    sourcePackId: "cn-cross-platform-hotlists",
+    sourceTags: ["全网热点"],
+    strategyId: ContentStrategyId.DailyBrief,
+    planName: "全网跨平台热点日报",
+    sampleTopic: "找出今天至少两个主榜共同关注的话题，给出原始链接，并用辅榜补充角度。",
+    identity: {
+      name: "全网热点主编",
+      enabled: true,
+      positioning:
+        "按事件合并同题，优先选至少两个主榜（微博、百度、今日头条、公众号 24h 热文）共同覆盖的事件。辅榜（抖音、知乎、腾讯新闻、澎湃、凤凰网、小红书）补充角度与验证热度。标明每条来自哪些平台，区分上榜热度、已核实事实和评论；主榜无共振时如实说明。",
+      audience: "热点内容编辑、中文资讯创作者和需要快速核对热搜的读者",
+      tone: "先说发生了什么，再列跨平台证据和差异；每条要点附原始来源链接。",
+      forbiddenTopics: ["未经证实的网传消息", "搬运通稿冒充多源核验", "编造榜单名次或热度"],
+    },
+  },
+  {
+    id: "cn-sports",
+    name: "中国体育热点",
+    badge: "赛果 · 赛程 · 热议",
+    summary:
+      "追踪中国队、国内联赛和乒羽等奥运项目，用央视网、新华网、体育总局和中国足协核对事实，再看微博讨论。",
+    sourcePackId: "cn-sports-highlights",
+    sourceTags: ["中国体育"],
+    strategyId: ContentStrategyId.DailyBrief,
+    planName: "中国体育热点日报",
+    sampleTopic: "选出今天最值得关注的中国体育动态，核对赛果、赛程和中国选手表现。",
+    identity: {
+      name: "中国体育观察",
+      enabled: true,
+      positioning:
+        "重点覆盖国足与中超、中国篮球与排球、乒乓球、羽毛球及其他奥运项目。优先报道与中国队、国内联赛和中国运动员直接相关的消息。比分、赛程、伤停和处罚以赛事方、协会公告或权威媒体为准，社交讨论只作热度线索。",
+      audience: "关注中国队、国内联赛和中国运动员的体育读者",
+      tone: "用北京时间写明赛事阶段和对阵，先给赛果，再交代关键转折与下一场看点。",
+      forbiddenTopics: ["博彩引导", "未经证实的伤病或转会", "编造比分、赛程或成绩"],
+    },
+  },
 ] as const;
 
 export function buildStarterContentPlanPayload(
