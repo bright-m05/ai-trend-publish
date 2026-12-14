@@ -1,0 +1,8 @@
+services:
+  trendpublish:
+    image: trendpublish:local-ai-connection
+    build:
+      context: .
+      dockerfile: deploy/local-ai-connection/Dockerfile
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

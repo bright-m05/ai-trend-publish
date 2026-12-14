@@ -144,6 +144,10 @@ pnpm install && cp .env.example .env
 pnpm run doctor && pnpm run dev
 ```
 
+### 使用本地 Codex
+
+[本地AI连接](deploy/local-ai-connection/README.md) 可复用 Codex 已有的 ChatGPT 登录。在工作台选择 **本地对话** 或 **本地生图** 接入。
+
 ### 第二步：在工作台完成首次查证发文
 
 1. **设置 → 连接**：配好对话模型连接（支持 `OpenAI Compatible` 与 `Google Gemini`）；零配置网页/榜单/RSS/PDF/字幕能力已内置开箱即用，如需博查、Tavily、X / Twitter（[twitterapi.io](https://twitterapi.io/?ref=0uos0u4v&utm_source=github&utm_medium=readme_sponsor&utm_campaign=ai_trend_publish)）、Firecrawl、Whisper 或飞书/钉钉告警可在对应 Tab 按需添加；

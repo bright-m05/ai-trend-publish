@@ -2,6 +2,7 @@ import { ConnectorRegistry } from "../registry.ts";
 import { browserExtensionConnector, extensionChannelConnectors } from "./browser-extension.ts";
 import { dashScopeConnector } from "./dashscope.ts";
 import { geminiConnector } from "./gemini.ts";
+import { localChatConnector, localImageConnector } from "./local-ai-connection.ts";
 import { openAICompatibleConnector } from "./openai-compatible.ts";
 import { miniMaxConnector } from "./minimax.ts";
 import { barkConnector, dingTalkConnector, feishuConnector } from "./notifications.ts";
@@ -33,6 +34,7 @@ import { multimodalSourceConnectors } from "./source-multimodal.ts";
 export * from "./browser-extension.ts";
 export * from "./openai-compatible.ts";
 export * from "./gemini.ts";
+export * from "./local-ai-connection.ts";
 export * from "./dashscope.ts";
 export * from "./minimax.ts";
 export * from "./notifications.ts";
@@ -48,8 +50,10 @@ export * from "./source-parsers.ts";
 export const builtInConnectors = [
   openAICompatibleConnector,
   geminiConnector,
+  localChatConnector,
   dashScopeConnector,
   miniMaxConnector,
+  localImageConnector,
   barkConnector,
   dingTalkConnector,
   feishuConnector,

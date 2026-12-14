@@ -14,6 +14,8 @@ import {
   createBuiltInConnectorRegistry,
   dingTalkConnector,
   geminiConnector,
+  localChatConnector,
+  localImageConnector,
   miniMaxConnector,
   openAICompatibleConnector,
   signDingTalkWebhook,
@@ -23,7 +25,7 @@ import {
 } from "./index.ts";
 
 test("built-in connector registry exposes supported service definitions", () => {
-  equal(builtInConnectors.length, 72);
+  equal(builtInConnectors.length, 74);
   deepStrictEqual(
     createBuiltInConnectorRegistry()
       .list()
@@ -31,8 +33,10 @@ test("built-in connector registry exposes supported service definitions", () => 
     [
       "openai-compatible",
       "gemini",
+      "local-ai-chat",
       "dashscope",
       "minimax",
+      "local-ai-image",
       "bark",
       "dingtalk",
       "feishu",
@@ -492,6 +496,49 @@ test("OpenAI-compatible chat normalizes response stream read failures", async ()
     operationEnds.map(({ success, errorKind }) => ({ success, errorKind })),
     [{ success: false, errorKind: "network" }],
   );
+});
+
+test("local chat uses the Codex bridge with tool calling and no embedding capability", async () => {
+  const transport = new RecordingTransport({
+    model: "codex",
+    choices: [{ message: { content: "本地回复" }, finish_reason: "stop" }],
+  });
+  const clients = createStandaloneConnectorClients(localChatConnector, {
+    id: "local-chat",
+    settings: { baseUrl: "http://127.0.0.1:18081/v1/" },
+    credentials: { apiKey: "local-bridge-token-for-unit-test" },
+    transport,
+  });
+  const output = await clients.chat.complete({
+    messages: [{ role: "user", content: "返回测试内容" }],
+  });
+  equal(output.content, "本地回复");
+  deepStrictEqual(localChatConnector.capabilities, ["chat", "tool-calling"]);
+  equal(transport.requests[0].url, "http://127.0.0.1:18081/v1/chat/completions");
+  equal(JSON.parse(transport.requests[0].body as string).model, "codex");
+});
+
+test("local image uses the bridge and returns the generated image with its MIME type", async () => {
+  const transport = new RecordingTransport({
+    data: [{ b64_json: "fixture", mime_type: "image/png" }],
+  });
+  const client = createStandaloneConnectorClients(localImageConnector, {
+    id: "local-image",
+    settings: { baseUrl: "http://127.0.0.1:18081/v1" },
+    credentials: { apiKey: "local-bridge-token-for-unit-test" },
+    transport,
+  });
+  const output = await client.image.generate({ prompt: "编辑插画", aspect_ratio: "16:9" });
+  deepStrictEqual(output, { images: [{ base64: "fixture", mimeType: "image/png" }] });
+  equal(localImageConnector.group, "图片生成");
+  equal(transport.requests[0].url, "http://127.0.0.1:18081/v1/images/generations");
+  deepStrictEqual(JSON.parse(transport.requests[0].body as string), {
+    model: "codex",
+    prompt: "编辑插画",
+    aspect_ratio: "16:9",
+    response_format: "b64_json",
+    n: 1,
+  });
 });
 
 test("MiniMax image connector maps provider output", async () => {

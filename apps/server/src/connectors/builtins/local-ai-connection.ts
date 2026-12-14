@@ -1,0 +1,131 @@
+import { z } from "zod";
+import { ConnectorCategory, defineConnector, type ConnectorCreateContext } from "../definition.ts";
+import { ConnectorError } from "../errors.ts";
+import type { CallContext, ImageClient, ImageInput } from "../types.ts";
+import { openAICompatibleConnector } from "./openai-compatible.ts";
+
+const settingsSchema = z.object({
+  baseUrl: z.string().trim().url(),
+  model: z.literal("codex").default("codex"),
+});
+const credentialsSchema = z.object({ apiKey: z.string().trim().min(32) });
+type Settings = z.infer<typeof settingsSchema>;
+type Credentials = z.infer<typeof credentialsSchema>;
+
+const sharedDefinition = {
+  category: ConnectorCategory.Model,
+  version: 1,
+  settingsSchema,
+  credentialsSchema,
+  requestOverrides: false,
+  fields: [
+    {
+      key: "baseUrl",
+      location: "settings",
+      label: "本地AI连接地址",
+      input: "url",
+      required: true,
+      placeholder: "http://127.0.0.1:18081/v1",
+      description: "填写 TrendPublish 服务能访问的桥接地址，以 /v1 结尾。",
+      order: 10,
+    },
+    {
+      key: "apiKey",
+      location: "credentials",
+      label: "桥接密钥",
+      input: "password",
+      required: true,
+      description: "填写本地AI连接 config.json 中的 token。",
+      order: 20,
+    },
+  ],
+} as const;
+
+export const localChatConnector = defineConnector({
+  ...sharedDefinition,
+  fields: [...sharedDefinition.fields],
+  id: "local-ai-chat",
+  displayName: "本地对话",
+  description: "通过本地AI连接复用 Codex 登录进行对话、写作和工具调用。",
+  group: "对话与向量模型",
+  capabilities: ["chat", "tool-calling"],
+  create(context) {
+    return { chat: openAICompatibleConnector.create(context).chat };
+  },
+  check: openAICompatibleConnector.check,
+});
+
+const imageGeneration = { name: "image.generate", capability: "image" } as const;
+const imageCheck = { name: "connection.check", capability: "image" } as const;
+
+interface LocalImageResponse {
+  data?: Array<{ b64_json?: string; mime_type?: string }>;
+}
+
+function bridgeUrl(baseUrl: string, path: string): string {
+  return `${baseUrl.replace(/\/+$/, "")}/${path}`;
+}
+
+function authorize(apiKey: string): Record<string, string> {
+  return { Authorization: `Bearer ${apiKey}` };
+}
+
+class LocalImageClient implements ImageClient {
+  constructor(private readonly context: ConnectorCreateContext<Settings, Credentials>) {}
+
+  async generate(input: ImageInput, callContext?: CallContext) {
+    const { settings, credentials } = this.context;
+    const response = await this.context.execute(
+      imageGeneration,
+      {
+        method: "POST",
+        url: bridgeUrl(settings.baseUrl, "images/generations"),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: settings.model,
+          prompt: input.prompt,
+          response_format: "b64_json",
+          n: input.n ?? 1,
+          ...(input.size ? { size: input.size } : {}),
+          ...(input.aspect_ratio ? { aspect_ratio: input.aspect_ratio } : {}),
+        }),
+      },
+      callContext,
+      authorize(credentials.apiKey),
+    );
+    const item = response.json<LocalImageResponse>()?.data?.[0];
+    if (
+      !item?.b64_json ||
+      !item.mime_type ||
+      !["image/png", "image/jpeg", "image/webp"].includes(item.mime_type)
+    ) {
+      throw new ConnectorError({ kind: "invalid_response", message: "本地生图未返回有效图片" });
+    }
+    return { images: [{ base64: item.b64_json, mimeType: item.mime_type }] };
+  }
+}
+
+export const localImageConnector = defineConnector({
+  ...sharedDefinition,
+  fields: [...sharedDefinition.fields],
+  id: "local-ai-image",
+  displayName: "本地生图",
+  description: "通过本地AI连接调用 Codex 的内置生图工具。",
+  group: "图片生成",
+  capabilities: ["image"],
+  create(context) {
+    return { image: new LocalImageClient(context) };
+  },
+  async check(context, signal) {
+    const response = await context.execute(
+      imageCheck,
+      { url: bridgeUrl(context.settings.baseUrl, "status"), method: "GET" },
+      { signal },
+      authorize(context.credentials.apiKey),
+    );
+    if (response.json<{ images?: boolean }>()?.images !== true) {
+      throw new ConnectorError({ kind: "configuration", message: "请在本地AI连接中启用 images" });
+    }
+    return "连接成功，Codex 已登录且桥接已开启生图";
+  },
+});
