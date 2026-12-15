@@ -455,7 +455,7 @@ describe("TrendPublish Companion Extension", () => {
           command: "build",
         })
       : wxtConfig.manifest);
-    expect(extensionPkg.version).toBe("1.2.2");
+    expect(extensionPkg.version).toBe("1.2.3");
     expect(manifest?.default_locale).toBe("en");
     expect(manifest?.name).toBe("__MSG_extName__");
     expect(manifest?.description).toBe("__MSG_extDescription__");

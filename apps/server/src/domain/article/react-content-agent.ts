@@ -405,6 +405,11 @@ export class ContentReactAgent {
     const titleRangeLine = this.options.titleRange
       ? `标题建议长度：${this.options.titleRange.minLength}-${this.options.titleRange.maxLength} 字。`
       : undefined;
+    const target = input.metadata?.articleTargetLength;
+    const bodyLengthGuidance =
+      typeof target === "number" && Number.isInteger(target) && target > 0
+        ? `正文目标约 ${target} 字。资料充分时，写完检查正文是否接近 ${Math.round(target * 0.9)}–${Math.round(target * 1.1)} 字，标题、摘要和出处不计。偏短时补充有来源的必要背景、具体影响或后续看点。偏长时删去重复。证据有限时允许写短，不得凑字。`
+        : "正文篇幅以完整、清楚和可核实为先。删去重复内容，保留关键事实、必要上下文和引用。";
     return [
       "你是内容生产 ReAct Agent。自主决定研究、抓取、证据核验与写作的顺序，写稿中若发现缺少事实或反例可随时补搜，不遵循固定流水线。",
       "搜索摘要不能作为证据；具体外部事实必须引用抓取材料中的可定位证据。没有证据时可以写分析框架和行动建议，但不得虚构事实。",
@@ -412,7 +417,7 @@ export class ContentReactAgent {
       "preGatheredBriefing.recentArticles 列出了近 7 天该身份/方案已发布文章；除非有实质新进展，请勿重复写相同题材。",
       "写作风格铁律：保持自然、克制、具体的人类编辑表达；禁止机械总分总套话、刻意升华和空洞过渡词（如“总而言之”“综上所述”“值得注意的是”“不仅如此”“毫无疑问”）。",
       "不要输出隐藏推理。优先核对少量最可靠的来源，证据足够就停止搜索并尽早提交。最后的交稿与返修阶段不能再调用研究工具；请提前批量定位引用。",
-      "正文长度以内容完整、清楚和可核实为先。参考目标字数，证据有限就写短，需要背景就适当展开。删去重复内容，但保留关键事实、必要上下文和引用。",
+      bodyLengthGuidance,
       "submit_master_content 中 claims、evidence、outline 必须是数组。每条 claim 必须有非空且唯一的 id、statement 和 evidenceIds。",
       "每条 evidence 必须有非空且唯一的 id、statement、materialId 和 locator；materialId 必须原样使用抓取工具返回的材料 ID，禁止留空或自行编造。",
       '正文引用格式必须是 [来源](evidence://证据ID)，其中证据 ID 必须与 evidence 数组中的 id 完全一致。提交文本证据前，把所有 evidence 的 materialId 和待核验陈述批量传给 locate_material_quotes；locator 使用返回的 {type:"text",source,start,end}，不要抄写 excerpt。',

@@ -34,8 +34,8 @@ export const driverMessages = defineMessages(
     "drv.editor.saveUnconfirmed":
       "无法确认微信公众号是否已保存草稿。为避免重复创建，请先在公众号草稿箱核对。",
     "drv.editor.saveVerified": "已确认草稿保存到{platform}草稿箱",
-    "drv.editor.saveVerifiedInList":
-      "已在{platform}草稿箱找到这份草稿，正文和封面请在原草稿中复核。",
+    "drv.editor.savedContentUnconfirmed":
+      "已找到草稿记录，正文、内文图或封面尚未核验。重试会复查原草稿，不会再次保存。",
     "drv.editor.filled": "已将内容填入{platform}编辑器",
 
     // Zhihu
@@ -255,8 +255,8 @@ export const driverMessages = defineMessages(
     "drv.editor.saveUnconfirmed":
       "We could not confirm whether WeChat saved the draft. Check the WeChat draft box to avoid creating a duplicate.",
     "drv.editor.saveVerified": "Verified that the draft was saved to the {platform} draft box",
-    "drv.editor.saveVerifiedInList":
-      "Found the draft in {platform}. Review the body and cover in the existing draft.",
+    "drv.editor.savedContentUnconfirmed":
+      "A draft record was found, but the body, images, or cover could not be verified. A retry will check the existing draft without saving again.",
     "drv.editor.filled": "Filled the {platform} editor",
 
     "drv.zhihu.name": "Zhihu",

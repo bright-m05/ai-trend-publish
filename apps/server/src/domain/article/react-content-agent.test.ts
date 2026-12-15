@@ -5,8 +5,10 @@ import { ContentReactAgent } from "./react-content-agent.ts";
 
 test("shared ReAct researches and submits channel-neutral MasterContent", async () => {
   let terminalSchema = "";
+  let systemPrompt = "";
   const model: ChatClient = {
     async complete(input) {
+      systemPrompt = input.messages.find((message) => message.role === "system")?.content ?? "";
       terminalSchema = JSON.stringify(
         input.tools?.find((tool) => tool.name === "submit_master_content")?.inputSchema,
       );
@@ -104,6 +106,9 @@ test("shared ReAct researches and submits channel-neutral MasterContent", async 
   expect(result.article.source.title).toBe("Agent 工具调用意味着什么");
   expect(result.article.assetRequests).toEqual([]);
   expect(result.brief.evidence[0]?.materialId).toBe("material-1");
+  expect(systemPrompt).toContain("正文目标约 1200 字");
+  expect(systemPrompt).toContain("1080–1320 字");
+  expect(systemPrompt).toContain("证据有限时允许写短");
   expect(terminalSchema).toContain('"required":["id","statement","materialId","locator"]');
   expect(terminalSchema).toContain('"minLength":1');
   expect(terminalSchema).toContain('"source":{"type":"string","enum":["content","transcript"]}');

@@ -149,15 +149,14 @@ export async function publishInNavigatingEditor(input: {
     return editorUrl;
   };
   const uncertain = () => new PlatformDriverError("API_ERROR", t("drv.editor.saveUnconfirmed"));
-  const savedResult = (draftId: string, listOnly = false): DriverPublishResult => {
+  const needsReview = new PlatformDriverError("API_ERROR", t("drv.editor.savedContentUnconfirmed"));
+  const savedResult = (draftId: string): DriverPublishResult => {
     progress("drv.editor.done", 100);
     return {
       externalId: draftId,
       url: meta.draftBoxUrl,
       stage: "draft",
-      message: t(listOnly ? "drv.editor.saveVerifiedInList" : "drv.editor.saveVerified", {
-        platform: meta.name,
-      }),
+      message: t("drv.editor.saveVerified", { platform: meta.name }),
     };
   };
 
@@ -182,7 +181,8 @@ export async function publishInNavigatingEditor(input: {
       throw new PlatformDriverError("ACCOUNT_MISMATCH", t("drv.editor.sessionChanged"));
     }
     log("save-checkpoint", { state: checkpoint.state });
-    if (checkpoint.state === "saved") return savedResult(checkpoint.draftId, checkpoint.listOnly);
+    if (checkpoint.state === "saved" && !checkpoint.listOnly)
+      return savedResult(checkpoint.draftId);
   }
   const isEditor = (url: URL) =>
     url.origin === editorUrl.origin &&
@@ -273,7 +273,7 @@ export async function publishInNavigatingEditor(input: {
         return await verifyDraftPage(tabId, url, coverExpected);
       }
     });
-  const confirmSaved = async (tabId: number, draftId: string, listOnly = false) => {
+  const confirmSaved = async (tabId: number, draftId: string) => {
     const postSaveSession = await checkSession();
     if (!postSaveSession.session.error) {
       requireSession(postSaveSession);
@@ -286,10 +286,9 @@ export async function publishInNavigatingEditor(input: {
       state: "saved",
       draftId,
       updatedAt: Date.now(),
-      listOnly,
     });
     log("save-verified", { tabId, draftId });
-    return savedResult(draftId, listOnly);
+    return savedResult(draftId);
   };
   const closeEditor = async (tabId: number) => {
     await retryTabMutation(() => chrome.tabs.remove(tabId)).catch((error) => {
@@ -300,19 +299,32 @@ export async function publishInNavigatingEditor(input: {
   progress("drv.editor.openEditor", 50);
   const lookup = (attemptedAt: number) =>
     lookupWeixinDraft(context.fetcher ?? fetch, editorUrl, content.title, attemptedAt);
-  if (checkpoint?.state === "pending") {
+  if (checkpoint) {
     // Recovery remains read-only even for checkpoints written by earlier extension versions.
-    const found = await lookup(checkpoint.updatedAt);
     const known =
       checkpoint.draftId && /^[1-9]\d*$/.test(checkpoint.draftId) ? checkpoint.draftId : undefined;
+    const found = known ? undefined : await lookup(checkpoint.updatedAt);
     const draftId = known ?? found?.id;
     if (!draftId) throw uncertain();
+    const coverExpected =
+      (checkpoint.state === "pending" ? checkpoint.coverExpected : undefined) ??
+      Boolean(content.cover);
+    if (found?.recent) {
+      await writeCheckpoint({
+        accountKey,
+        contentKey,
+        state: "pending",
+        draftId,
+        updatedAt: checkpoint.updatedAt,
+        coverExpected,
+      });
+    }
     const tabId = await openPlatformTab(existingDraftUrl(draftId));
     try {
-      if (await waitForExistingDraft(tabId, draftId, checkpoint.coverExpected ?? false)) {
+      if (await waitForExistingDraft(tabId, draftId, coverExpected)) {
         return await confirmSaved(tabId, draftId);
       }
-      if (found?.recent && found.id === draftId) return await confirmSaved(tabId, draftId, true);
+      if (known || found?.recent) throw needsReview;
       throw uncertain();
     } finally {
       await closeEditor(tabId);
@@ -514,6 +526,16 @@ export async function publishInNavigatingEditor(input: {
         const found = await lookup(attemptedAt);
         const draftIdToVerify = observedDraftId ?? found?.id;
         if (!draftIdToVerify) throw uncertain();
+        if (!observedDraftId && found?.recent) {
+          await writeCheckpoint({
+            accountKey,
+            contentKey,
+            state: "pending",
+            draftId: draftIdToVerify,
+            updatedAt: attemptedAt,
+            coverExpected,
+          });
+        }
 
         // Opening a confirmed ID only checks the saved draft. It never dispatches another save.
         let verifyTabId = tabId;
@@ -529,9 +551,7 @@ export async function publishInNavigatingEditor(input: {
           if (await waitForExistingDraft(verifyTabId, draftIdToVerify, coverExpected)) {
             return await confirmSaved(verifyTabId, draftIdToVerify);
           }
-          if (found?.recent && found.id === draftIdToVerify) {
-            return await confirmSaved(verifyTabId, draftIdToVerify, true);
-          }
+          if (observedDraftId || found?.recent) throw needsReview;
           throw uncertain();
         } finally {
           if (verifyTabId !== tabId) await closeEditor(verifyTabId);
@@ -540,8 +560,9 @@ export async function publishInNavigatingEditor(input: {
         if (saveAttempted) {
           log("save-unconfirmed", { tabId });
           if (
-            error instanceof PlatformDriverError &&
-            ["NOT_LOGGED_IN", "ACCOUNT_MISMATCH"].includes(error.code)
+            error === needsReview ||
+            (error instanceof PlatformDriverError &&
+              ["NOT_LOGGED_IN", "ACCOUNT_MISMATCH"].includes(error.code))
           ) {
             throw error;
           }
