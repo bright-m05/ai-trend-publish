@@ -23,6 +23,7 @@ node bridge.mjs serve
 | 分组 | 连接 | 用途 |
 | --- | --- | --- |
 | 对话与向量模型 | 本地对话 | 对话、写稿和资料工具调用 |
+| 联网搜索引擎 | 本地搜索 | 使用 Codex 实时搜索公开网页并返回标题、原文链接和摘要 |
 | 图片生成 | 本地生图 | 内容方案或排版流程里的图片生成 |
 
 如果 TrendPublish 与桥接服务在同一网络命名空间，两项连接都使用 `http://127.0.0.1:18081/v1`。桥接密钥填 `config.json` 里的 `token`。如果使用较早的 TrendPublish，可用「OpenAI Compatible」配置文字连接并把默认模型填为 `codex`。生图使用本仓库里的「本地生图」连接器。
@@ -50,6 +51,7 @@ docker compose -f docker-compose.yml -f deploy/local-ai-connection/compose.yml u
 | `codexBin` | 从 PATH 查找 | 可指定 Codex 可执行文件。Windows 支持 `codex.exe` 和 npm 安装的 `@openai/codex/bin/codex.js` |
 | `instructionsFile` | 空 | 可选 Markdown 写作规则文件，相对于配置文件目录 |
 | `images` | `true` | 是否开启本地生图 |
+| `search` | `true` | 是否开放独立的 Codex 联网搜索接口 |
 
 服务使用当前用户的 Codex 登录。每次模型调用使用临时会话。需要开机启动时，用该用户的进程管理器运行 `node bridge.mjs serve`，并指定配置文件的绝对路径。保持配置文件和桥接密钥私有。
 
@@ -58,4 +60,5 @@ docker compose -f docker-compose.yml -f deploy/local-ai-connection/compose.yml u
 - `GET /healthz` 检查桥接进程是否在线。
 - `GET /v1/models` 返回模型名 `codex`。
 - `POST /v1/chat/completions` 接受文字消息、函数定义和函数结果。支持 JSON 以及 SSE 格式。SSE 会在回复完成后发出结果。
+- `POST /v1/search` 接受 `query`、可选的 `limit`、`language`、`timeRange` 和 `includeDomains`，返回 `results`。只在搜索请求中开启实时联网。
 - `POST /v1/images/generations` 使用模型 `codex`，每次生成一张图，返回 Base64 和图片类型。尺寸和宽高比作为生图提示，实际输出由图片工具决定。能否生图取决于所登录账号的图片能力和额度。

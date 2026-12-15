@@ -90,6 +90,7 @@ test("shared ReAct researches and submits channel-neutral MasterContent", async 
       },
       requestedTopic: "Agent",
       requestedAt: "2026-08-04T00:00:00.000Z",
+      metadata: { articleTargetLength: 1200 },
     },
     new TaskRunner(new MemoryTaskStore()).forJob("content-agent"),
   );

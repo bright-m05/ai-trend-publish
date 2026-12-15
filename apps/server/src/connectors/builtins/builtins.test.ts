@@ -16,6 +16,7 @@ import {
   geminiConnector,
   localChatConnector,
   localImageConnector,
+  localSearchConnector,
   miniMaxConnector,
   openAICompatibleConnector,
   signDingTalkWebhook,
@@ -25,7 +26,7 @@ import {
 } from "./index.ts";
 
 test("built-in connector registry exposes supported service definitions", () => {
-  equal(builtInConnectors.length, 74);
+  equal(builtInConnectors.length, 75);
   deepStrictEqual(
     createBuiltInConnectorRegistry()
       .list()
@@ -37,6 +38,7 @@ test("built-in connector registry exposes supported service definitions", () => 
       "dashscope",
       "minimax",
       "local-ai-image",
+      "local-ai-search",
       "bark",
       "dingtalk",
       "feishu",
@@ -533,6 +535,33 @@ test("local chat uses the Codex bridge with tool calling and no embedding capabi
   deepStrictEqual(localChatConnector.capabilities, ["chat", "tool-calling"]);
   equal(transport.requests[0].url, "http://127.0.0.1:18081/v1/chat/completions");
   equal(JSON.parse(transport.requests[0].body as string).model, "codex");
+});
+
+test("local search uses the bridge and keeps only public results in the requested domain", async () => {
+  const transport = new RecordingTransport({
+    results: [
+      { title: "足协公告", url: "https://www.thecfa.cn/news/1", snippet: "赛事公告" },
+      { title: "链接副本", url: "https://www.thecfa.cn/news/1#detail" },
+      { title: "其他域名", url: "https://www.uefa.com/news/1" },
+      { title: "本机地址", url: "http://127.0.0.1/news" },
+    ],
+  });
+  const clients = createStandaloneConnectorClients(localSearchConnector, {
+    id: "local-search",
+    settings: { baseUrl: "http://127.0.0.1:18081/v1/" },
+    credentials: { apiKey: "local-bridge-token-for-unit-test" },
+    transport,
+  });
+  const result = await clients["source-search"].search({
+    query: "足协",
+    includeDomains: ["thecfa.cn"],
+    limit: 5,
+  });
+  deepStrictEqual(
+    result.map(({ title, url }) => ({ title, url })),
+    [{ title: "足协公告", url: "https://www.thecfa.cn/news/1" }],
+  );
+  equal(transport.requests[0].url, "http://127.0.0.1:18081/v1/search");
 });
 
 test("local image uses the bridge and returns the generated image with its MIME type", async () => {

@@ -263,7 +263,7 @@ function SectionContent({
           />
           {form.contentSettings ? (
             <div className="grid gap-3 sm:grid-cols-3">
-              <FormField label="正文目标字数">
+              <FormField label="正文参考字数" helper="按题材和证据灵活调整，不设字数合格线。">
                 <Input
                   type="number"
                   min={200}

@@ -222,7 +222,7 @@ export class ArticleApplication {
                 articleTargetLength: plan.contentSettings.targetLength,
                 instructions: [
                   job.input.metadata?.instructions,
-                  `内容方案要求正文目标约 ${plan.contentSettings.targetLength} 字，标题、摘要、出处不计。优先充实可核实的细节、影响和上下文，证据不足时不凑字数。`,
+                  `内容方案建议正文约 ${plan.contentSettings.targetLength} 字（标题、摘要、出处不计）。字数仅供参考，按证据和内容需要灵活增减。优先保留关键事实、必要上下文和来源，证据不足时不凑字数。`,
                 ]
                   .filter(Boolean)
                   .join("\n"),

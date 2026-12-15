@@ -35,6 +35,7 @@ export interface AgentTerminal<T> {
 
 export interface ReactAgentBudget {
   maxTurns?: number;
+  finalizationTurns?: number;
 }
 
 export interface RunReactAgentInput<T> {
@@ -61,6 +62,8 @@ export class ReactAgent {
 
   async run<T>(input: RunReactAgentInput<T>): Promise<T> {
     const maxTurns = bounded(input.budget?.maxTurns, 24, 1, 100);
+    const finalizationTurns = bounded(input.budget?.finalizationTurns, 1, 1, maxTurns);
+    const firstFinalizationTurn = maxTurns - finalizationTurns + 1;
     const toolsByName = new Map(input.tools.map((tool) => [tool.name, tool]));
     if (toolsByName.size !== input.tools.length) throw new Error("Agent 工具名称不能重复");
     if (toolsByName.has(input.terminal.name)) throw new Error("终止工具不能与普通工具重名");
@@ -104,18 +107,19 @@ export class ReactAgent {
 
     for (let turn = 1; turn <= maxTurns; turn += 1) {
       const finalTurn = turn === maxTurns;
+      const finalizing = turn >= firstFinalizationTurn;
       const finalToolName =
         terminalCandidate && input.terminal.repair
           ? input.terminal.repair.name
           : input.terminal.name;
-      if (finalTurn) {
+      if (finalizing) {
         messages.push({
           role: "user",
-          content: `这是最后一个允许轮次。停止继续研究，不要调用普通工具；现在必须调用 ${finalToolName} 提交当前最佳结构化结果。`,
+          content: `${finalTurn ? "这是最后一个允许轮次。" : "现在进入交稿与返修阶段。"}停止继续研究，不要调用普通工具；现在必须调用 ${finalToolName} 提交当前最佳结构化结果。`,
         });
       }
       const modelMessages = fitContext(messages, CONTEXT_WINDOW_TARGET_TOKENS);
-      const availableDefinitions = finalTurn
+      const availableDefinitions = finalizing
         ? definitions.filter((definition) => definition.name === finalToolName)
         : terminalCandidate && input.terminal.repair
           ? definitions.filter((definition) => definition.name !== input.terminal.name)
@@ -132,7 +136,7 @@ export class ReactAgent {
             {
               messages: structuredClone(modelMessages),
               tools: availableDefinitions,
-              toolChoice: finalTurn ? { name: finalToolName } : "auto",
+              toolChoice: finalizing ? { name: finalToolName } : "auto",
             },
             {
               signal,
@@ -180,6 +184,12 @@ export class ReactAgent {
       }
 
       for (const [index, call] of calls.entries()) {
+        if (finalizing && call.name !== finalToolName) {
+          const error = `当前轮次只允许调用 ${finalToolName}`;
+          if (finalTurn) finalizationFailure = error;
+          messages.push(toolObservation(call, { ok: false, error }));
+          continue;
+        }
         let parsed: JsonObject;
         try {
           parsed = parseArguments(call);

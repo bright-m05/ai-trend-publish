@@ -19,7 +19,7 @@ import type {
 import type { PreGatheredBriefing, ResearchTool } from "./extensions.ts";
 import type { TaskContext } from "#runtime";
 import { ArticleCompiler } from "./compiler.ts";
-import { articleCharacterCount, stripEditorialNotes } from "./editorial-text.ts";
+import { stripEditorialNotes } from "./editorial-text.ts";
 import { isBlockingDiagnostic } from "./domain.ts";
 import { EvidenceDiagnosticCode } from "./evidence.ts";
 import { requiredText, requiredTextArray } from "#shared/validation";
@@ -73,7 +73,7 @@ export class ContentReactAgent {
         repair: {
           name: "repair_master_content",
           description:
-            "修补上一次未通过校验的候选稿。可提交需要修正的证据或 bodyMarkdown，包含字数、正文备注和引用修正。系统保留标题和其他已通过内容。",
+            "修补上一次未通过校验的候选稿。可提交需要修正的证据或 bodyMarkdown，包含正文备注和引用修正。系统保留标题和其他已通过内容。",
           inputSchema: masterContentRepairSchema,
           apply: applyMasterContentRepair,
         },
@@ -85,17 +85,6 @@ export class ContentReactAgent {
             throw new Error(
               "正文包含封面构思、配图指令或编辑备注。删除内部段落，只提交读者可见的正文。",
             );
-          }
-          const target = input.metadata?.articleTargetLength;
-          if (typeof target === "number" && Number.isFinite(target) && target > 0) {
-            const count = articleCharacterCount(cleaned);
-            const min = Math.ceil(target * 0.85);
-            const max = Math.floor(target * 1.15);
-            if (count < min || count > max) {
-              throw new Error(
-                `正文为 ${count} 字，目标约 ${target} 字（允许 ${min}–${max} 字）。请在现有可靠证据和必要的补证基础上调整正文，补充有用细节，删去复述。标题、摘要、出处、图片说明不计入。`,
-              );
-            }
           }
           const inspection = await new ArticleCompiler().inspect({
             article: result.article,
@@ -124,7 +113,10 @@ export class ContentReactAgent {
         },
       },
       task,
-      budget: this.options.budget,
+      budget: {
+        ...this.options.budget,
+        finalizationTurns: (this.options.budget?.maxTurns ?? 24) >= 6 ? 3 : 1,
+      },
     });
   }
 
@@ -419,7 +411,8 @@ export class ContentReactAgent {
       "若输入中已提供 preGatheredBriefing（系统已完成所有数据源并发预采集、跨源聚类与去重），优先从 freshSignals 中挑选高优先级、多源共振（resonanceCount > 1）的新鲜选题，直接调用 fetch_url 精读原文核验，必要时调用 search_web 补充背景或反例。",
       "preGatheredBriefing.recentArticles 列出了近 7 天该身份/方案已发布文章；除非有实质新进展，请勿重复写相同题材。",
       "写作风格铁律：保持自然、克制、具体的人类编辑表达；禁止机械总分总套话、刻意升华和空洞过渡词（如“总而言之”“综上所述”“值得注意的是”“不仅如此”“毫无疑问”）。",
-      "不要输出隐藏推理。通过工具获取 observation，完成后调用 submit_master_content。",
+      "不要输出隐藏推理。优先核对少量最可靠的来源，证据足够就停止搜索并尽早提交。最后的交稿与返修阶段不能再调用研究工具；请提前批量定位引用。",
+      "正文长度以内容完整、清楚和可核实为先。参考目标字数，证据有限就写短，需要背景就适当展开。删去重复内容，但保留关键事实、必要上下文和引用。",
       "submit_master_content 中 claims、evidence、outline 必须是数组。每条 claim 必须有非空且唯一的 id、statement 和 evidenceIds。",
       "每条 evidence 必须有非空且唯一的 id、statement、materialId 和 locator；materialId 必须原样使用抓取工具返回的材料 ID，禁止留空或自行编造。",
       '正文引用格式必须是 [来源](evidence://证据ID)，其中证据 ID 必须与 evidence 数组中的 id 完全一致。提交文本证据前，把所有 evidence 的 materialId 和待核验陈述批量传给 locate_material_quotes；locator 使用返回的 {type:"text",source,start,end}，不要抄写 excerpt。',

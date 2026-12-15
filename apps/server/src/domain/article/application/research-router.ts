@@ -44,6 +44,7 @@ const LOGIN_WALLED_HOSTS = [
 const AUDIO_EXTENSIONS = [".mp3", ".m4a", ".wav", ".ogg", ".aac", ".flac", ".opus"];
 
 const CN_SEARCH_PRIORITY = [
+  "local-ai-search",
   "bocha-search",
   "tavily-search",
   "exa-search",
@@ -55,6 +56,7 @@ const CN_SEARCH_PRIORITY = [
 ];
 
 const GLOBAL_SEARCH_PRIORITY = [
+  "local-ai-search",
   "tavily-search",
   "exa-search",
   "serper-search",

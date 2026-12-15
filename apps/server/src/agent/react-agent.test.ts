@@ -293,3 +293,60 @@ test("reports a finalization failure instead of a budget error after the final t
   await expect(promise).rejects.toBeInstanceOf(ReactAgentFinalizationError);
   await expect(promise).rejects.not.toThrow(/预算/);
 });
+
+test("uses the reserved turns for one submission and two repairs within a 12-turn budget", async () => {
+  const toolChoices: unknown[] = [];
+  const executed: string[] = [];
+  const model: ChatClient = {
+    async complete(input) {
+      toolChoices.push(input.toolChoice);
+      const round = toolChoices.length;
+      const name = round < 10 ? "research" : round === 10 ? "submit_result" : "repair_result";
+      if (round >= 10) expect(input.tools?.map((tool) => tool.name)).toEqual([name]);
+      return {
+        content: "",
+        toolCalls: [{ id: String(round), name, arguments: JSON.stringify({ round }) }],
+      };
+    },
+  };
+  const result = await new ReactAgent(model).run({
+    system: "研究并提交结果",
+    user: "测试返修轮次",
+    tools: [
+      {
+        name: "research",
+        description: "搜证",
+        version: "1",
+        inputSchema: { type: "object" },
+        async execute({ round }) {
+          executed.push(String(round));
+          return { ok: true };
+        },
+      },
+    ],
+    terminal: {
+      name: "submit_result",
+      description: "提交",
+      inputSchema: { type: "object" },
+      parse(candidate) {
+        if (candidate.round !== 12) throw new Error("需要返修");
+        return candidate.round;
+      },
+      repair: {
+        name: "repair_result",
+        description: "返修",
+        inputSchema: { type: "object" },
+        apply: (candidate, patch) => ({ ...candidate, ...patch }),
+      },
+    },
+    task: new TaskRunner(new MemoryTaskStore()).forJob("reserved-finalization"),
+    budget: { maxTurns: 12, finalizationTurns: 3 },
+  });
+  expect(executed).toHaveLength(9);
+  expect(toolChoices.slice(9)).toEqual([
+    { name: "submit_result" },
+    { name: "repair_result" },
+    { name: "repair_result" },
+  ]);
+  expect(result).toBe(12);
+});
