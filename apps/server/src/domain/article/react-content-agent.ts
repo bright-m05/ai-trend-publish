@@ -104,55 +104,64 @@ export class ContentReactAgent {
     return await task.run(
       {
         id: "agent/editorial-length-review",
-        version: "1",
+        version: "2",
         input: { target, original, evidence: draft.brief.evidence },
       },
       async (signal) => {
-        try {
-          const output = await this.options.model.complete(
-            {
-              messages: [
-                {
-                  role: "system",
-                  content:
-                    "只返回修改后的完整 Markdown 正文。保留现有引用标记，不更改事实与结论。篇幅偏短时，以给出的证据补充具体变化、背景、影响或行动建议；篇幅偏长时删去重复。不得引入无来源的事实、套话或制作备注。资料不足时保留原文。",
-                },
-                {
-                  role: "user",
-                  content: JSON.stringify({
-                    target,
-                    currentLength: length,
-                    bodyMarkdown: original,
-                    evidence: draft.brief.evidence,
-                  }),
-                },
-              ],
-            },
-            { signal },
-          );
-          const bodyMarkdown = output.content.trim();
-          const revisedLength = articleCharacterCount(bodyMarkdown);
-          const citationLinks = original.match(/\]\(evidence:\/\/[^)]+\)/gu) ?? [];
-          if (
-            Math.abs(revisedLength - target) >= Math.abs(length - target) ||
-            citationLinks.some((citation) => !bodyMarkdown.includes(citation))
-          ) {
-            return draft;
+        let best = draft;
+        let bestLength = length;
+        const citations = original.match(/\]\(evidence:\/\/[^)]+\)/gu) ?? [];
+        for (let pass = 0; pass < 2 && Math.abs(bestLength - target) > target * 0.1; pass++) {
+          const gap = target - bestLength;
+          try {
+            const output = await this.options.model.complete(
+              {
+                messages: [
+                  {
+                    role: "system",
+                    content:
+                      "只输出完整 Markdown 正文。保留现有引用标记和结论。偏短时尽量保留现有段落，在合适位置补足独立且有来源的内容。偏长时去掉复述。无来源的事实、套话和制作备注不得入稿。资料不足时可以保留原正文。",
+                  },
+                  {
+                    role: "user",
+                    content: JSON.stringify({
+                      lengthChange:
+                        gap > 0
+                          ? `实际正文 ${bestLength} 字。请在有足够证据时净增约 ${gap} 字，新增段落请写明不同的细节或行动建议。正文目标 ${target} 字，标题标记、链接和出处不计。`
+                          : `实际正文 ${bestLength} 字。请压缩约 ${-gap} 字，保留关键事实和引用，正文目标 ${target} 字。`,
+                      bodyMarkdown: best.master.narrativeMarkdown,
+                      evidence: draft.brief.evidence,
+                    }),
+                  },
+                ],
+              },
+              { signal },
+            );
+            const bodyMarkdown = output.content.trim();
+            const revisedLength = articleCharacterCount(bodyMarkdown);
+            if (
+              Math.abs(revisedLength - target) >= Math.abs(bestLength - target) ||
+              citations.some((citation) => !bodyMarkdown.includes(citation))
+            ) {
+              break;
+            }
+            const revised = {
+              ...draft,
+              master: { ...draft.master, narrativeMarkdown: bodyMarkdown },
+              article: {
+                ...draft.article,
+                source: { ...draft.article.source, bodyMarkdown },
+              },
+            };
+            await validateDraft(revised);
+            best = revised;
+            bestLength = revisedLength;
+          } catch {
+            signal.throwIfAborted();
+            break;
           }
-          const revised = {
-            ...draft,
-            master: { ...draft.master, narrativeMarkdown: bodyMarkdown },
-            article: {
-              ...draft.article,
-              source: { ...draft.article.source, bodyMarkdown },
-            },
-          };
-          await validateDraft(revised);
-          return revised;
-        } catch {
-          signal.throwIfAborted();
-          return draft;
         }
+        return best;
       },
     );
   }

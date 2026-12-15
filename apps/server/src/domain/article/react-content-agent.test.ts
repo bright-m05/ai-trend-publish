@@ -128,7 +128,8 @@ test("reviews an undersized draft during generation and preserves its citations"
     locator: { type: "text", excerpt: second },
   });
   candidate.bodyMarkdown += `\n\n${second}。[来源](evidence://evidence-2)`;
-  const revised = `${candidate.bodyMarkdown}\n\n${"展开经核实的背景和可核对的操作步骤。".repeat(10)}`;
+  const firstReview = `${candidate.bodyMarkdown}\n\n${"说明已核实的背景。".repeat(4)}`;
+  const revised = `${candidate.bodyMarkdown}\n\n${"展开经核实的背景和可核对的操作步骤。".repeat(11)}`;
   const calls: string[] = [];
   const agent = new ContentReactAgent({
     model: {
@@ -137,7 +138,9 @@ test("reviews an undersized draft during generation and preserves its citations"
           const instructions = input.messages[0]?.content ?? "";
           expect(instructions).toContain("保留现有引用标记");
           calls.push("review");
-          return { content: revised };
+          const reviewInput = JSON.parse(input.messages[1]!.content ?? "{}");
+          expect(reviewInput.lengthChange).toContain("净增约");
+          return { content: calls.length === 2 ? firstReview : revised };
         }
         calls.push("write");
         return {
@@ -175,7 +178,7 @@ test("reviews an undersized draft during generation and preserves its citations"
     },
     new TaskRunner(new MemoryTaskStore()).forJob("length-review"),
   );
-  expect(calls).toEqual(["write", "review"]);
+  expect(calls).toEqual(["write", "review", "review"]);
   expect(result.master.narrativeMarkdown).toBe(revised);
   expect(result.article.source.bodyMarkdown).toBe(revised);
   expect(result.brief.evidence).toHaveLength(2);
