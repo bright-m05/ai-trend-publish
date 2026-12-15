@@ -498,6 +498,23 @@ test("OpenAI-compatible chat normalizes response stream read failures", async ()
   );
 });
 
+test("local chat connection checks login readiness without generating a completion", async () => {
+  let checks = 0;
+  const message = await localChatConnector.check({
+    settings: { baseUrl: "http://127.0.0.1:18081/v1/", model: "codex" },
+    credentials: { apiKey: "local-bridge-token-for-unit-test" },
+    async execute(operation, request) {
+      checks++;
+      equal(operation.capability, "chat");
+      equal(request.method, "GET");
+      equal(request.url, "http://127.0.0.1:18081/v1/status");
+      return new HttpResponse(200, new Headers(), new TextEncoder().encode('{"chat":true}'));
+    },
+  } as Parameters<typeof localChatConnector.check>[0]);
+  equal(checks, 1);
+  equal(message, "连接成功，Codex 已登录且桥接已开启对话");
+});
+
 test("local chat uses the Codex bridge with tool calling and no embedding capability", async () => {
   const transport = new RecordingTransport({
     model: "codex",

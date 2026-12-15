@@ -52,11 +52,16 @@ export const localChatConnector = defineConnector({
   create(context) {
     return { chat: openAICompatibleConnector.create(context).chat };
   },
-  check: openAICompatibleConnector.check,
+  async check(context, signal) {
+    const status = await readBridgeStatus(context, "chat", signal);
+    if (status?.chat !== true) {
+      throw new ConnectorError({ kind: "configuration", message: "本地AI连接未启用对话" });
+    }
+    return "连接成功，Codex 已登录且桥接已开启对话";
+  },
 });
 
 const imageGeneration = { name: "image.generate", capability: "image" } as const;
-const imageCheck = { name: "connection.check", capability: "image" } as const;
 
 interface LocalImageResponse {
   data?: Array<{ b64_json?: string; mime_type?: string }>;
@@ -68,6 +73,20 @@ function bridgeUrl(baseUrl: string, path: string): string {
 
 function authorize(apiKey: string): Record<string, string> {
   return { Authorization: `Bearer ${apiKey}` };
+}
+
+async function readBridgeStatus(
+  context: ConnectorCreateContext<Settings, Credentials>,
+  capability: "chat" | "image",
+  signal?: AbortSignal,
+) {
+  const response = await context.execute(
+    { name: "connection.check", capability },
+    { url: bridgeUrl(context.settings.baseUrl, "status"), method: "GET" },
+    { signal },
+    authorize(context.credentials.apiKey),
+  );
+  return response.json<{ chat?: boolean; images?: boolean }>();
 }
 
 class LocalImageClient implements ImageClient {
@@ -117,13 +136,8 @@ export const localImageConnector = defineConnector({
     return { image: new LocalImageClient(context) };
   },
   async check(context, signal) {
-    const response = await context.execute(
-      imageCheck,
-      { url: bridgeUrl(context.settings.baseUrl, "status"), method: "GET" },
-      { signal },
-      authorize(context.credentials.apiKey),
-    );
-    if (response.json<{ images?: boolean }>()?.images !== true) {
+    const status = await readBridgeStatus(context, "image", signal);
+    if (status?.images !== true) {
       throw new ConnectorError({ kind: "configuration", message: "请在本地AI连接中启用 images" });
     }
     return "连接成功，Codex 已登录且桥接已开启生图";
