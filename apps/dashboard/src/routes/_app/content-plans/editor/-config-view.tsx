@@ -1,3 +1,4 @@
+import { DEFAULT_ARTICLE_CONTENT_SETTINGS } from "@trendpublish/contracts";
 import { BookOpen, CircleCheck, Fingerprint, Globe2, RadioTower, Settings2 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
@@ -245,6 +246,107 @@ function SectionContent({
             ))}
           </NativeSelect>
         </FormField>
+        <section className="grid gap-3 border-t border-[var(--border)] pt-4 md:col-span-2">
+          <SwitchLabel
+            checked={Boolean(form.contentSettings)}
+            onCheckedChange={(checked) => {
+              const { image, ...otherConnections } = form.connections;
+              const imageId = image || connections("image")[0]?.id;
+              update({
+                ...form,
+                contentSettings: checked ? { ...DEFAULT_ARTICLE_CONTENT_SETTINGS } : null,
+                connections:
+                  checked && imageId ? { ...otherConnections, image: imageId } : otherConnections,
+              });
+            }}
+            label="设置正文长度与配图"
+          />
+          {form.contentSettings ? (
+            <div className="grid gap-3 sm:grid-cols-3">
+              <FormField label="正文目标字数">
+                <Input
+                  type="number"
+                  min={200}
+                  max={10000}
+                  value={form.contentSettings.targetLength}
+                  onChange={(event) =>
+                    update({
+                      ...form,
+                      contentSettings: {
+                        ...form.contentSettings!,
+                        targetLength: Number(event.target.value),
+                      },
+                    })
+                  }
+                />
+              </FormField>
+              <FormField label="内文图最少张数">
+                <Input
+                  type="number"
+                  min={0}
+                  max={4}
+                  value={form.contentSettings.minBodyImages}
+                  onChange={(event) =>
+                    update({
+                      ...form,
+                      contentSettings: {
+                        ...form.contentSettings!,
+                        minBodyImages: Number(event.target.value),
+                      },
+                    })
+                  }
+                />
+              </FormField>
+              <FormField label="内文图最多张数">
+                <Input
+                  type="number"
+                  min={0}
+                  max={4}
+                  value={form.contentSettings.maxBodyImages}
+                  onChange={(event) =>
+                    update({
+                      ...form,
+                      contentSettings: {
+                        ...form.contentSettings!,
+                        maxBodyImages: Number(event.target.value),
+                      },
+                    })
+                  }
+                />
+              </FormField>
+              <SwitchLabel
+                checked={form.contentSettings.separateCover}
+                onCheckedChange={(checked) =>
+                  update({
+                    ...form,
+                    contentSettings: { ...form.contentSettings!, separateCover: checked },
+                  })
+                }
+                label="生成独立封面"
+              />
+              <FormField label="文章生图连接" className="sm:col-span-2">
+                <NativeSelect
+                  value={form.connections.image ?? ""}
+                  onChange={(event) => {
+                    const { image: _previousImage, ...otherConnections } = form.connections;
+                    const image = event.target.value;
+                    update({
+                      ...form,
+                      connections: image ? { ...otherConnections, image } : otherConnections,
+                    });
+                  }}
+                >
+                  <option value="">请选择生图连接</option>
+                  {connections("image").map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </FormField>
+            </div>
+          ) : null}
+        </section>
         <section className="grid gap-3 border-t border-[var(--border)] pt-4 md:col-span-2">
           <div className="flex items-start justify-between gap-4">
             <div>

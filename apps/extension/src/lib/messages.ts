@@ -9,6 +9,7 @@ export type BackgroundCommand =
   | { type: "SYNC_NOW" }
   | { type: "CHECK_PLATFORMS"; platform?: ExtensionPlatformId }
   | { type: "SCAN_AND_IMPORT_LOGGED_IN"; platforms?: ExtensionPlatformId[]; autoBind?: boolean }
+  | { type: "IMPORT_SELECTED_ACCOUNTS"; slotIds: string[] }
   | { type: "RUN_DELIVERY"; deliveryId: string }
   | { type: "RUN_ALL_PENDING" }
   | { type: "CLEAR_HISTORY" }

@@ -19,6 +19,7 @@ import type {
 import type { PreGatheredBriefing, ResearchTool } from "./extensions.ts";
 import type { TaskContext } from "#runtime";
 import { ArticleCompiler } from "./compiler.ts";
+import { articleCharacterCount, stripEditorialNotes } from "./editorial-text.ts";
 import { isBlockingDiagnostic } from "./domain.ts";
 import { EvidenceDiagnosticCode } from "./evidence.ts";
 import { requiredText, requiredTextArray } from "#shared/validation";
@@ -72,12 +73,30 @@ export class ContentReactAgent {
         repair: {
           name: "repair_master_content",
           description:
-            "修补上一次未通过校验的候选稿。只提交出错证据的替换字段；正文引用有误时可提交 bodyMarkdown。系统保留标题和其他已通过内容。",
+            "修补上一次未通过校验的候选稿。可提交需要修正的证据或 bodyMarkdown，包含字数、正文备注和引用修正。系统保留标题和其他已通过内容。",
           inputSchema: masterContentRepairSchema,
           apply: applyMasterContentRepair,
         },
         parse: async (value) => {
           const result = parseMasterContent(value, input, materials, this.options);
+          const markdown = result.article.source.bodyMarkdown;
+          const cleaned = stripEditorialNotes(markdown);
+          if (markdown.trim() !== cleaned) {
+            throw new Error(
+              "正文包含封面构思、配图指令或编辑备注。删除内部段落，只提交读者可见的正文。",
+            );
+          }
+          const target = input.metadata?.articleTargetLength;
+          if (typeof target === "number" && Number.isFinite(target) && target > 0) {
+            const count = articleCharacterCount(cleaned);
+            const min = Math.ceil(target * 0.85);
+            const max = Math.floor(target * 1.15);
+            if (count < min || count > max) {
+              throw new Error(
+                `正文为 ${count} 字，目标约 ${target} 字（允许 ${min}–${max} 字）。请在现有可靠证据和必要的补证基础上调整正文，补充有用细节，删去复述。标题、摘要、出处、图片说明不计入。`,
+              );
+            }
+          }
           const inspection = await new ArticleCompiler().inspect({
             article: result.article,
             evidence: result.brief.evidence,

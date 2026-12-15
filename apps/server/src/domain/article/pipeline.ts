@@ -5,6 +5,8 @@ import type { ArticleReactAgent } from "./extensions.ts";
 import { ContentPackageBuilder, type ContentPackageOrigin } from "./package-builder.ts";
 import type {
   ArticleInput,
+  ArticleDocument,
+  ContentAsset,
   ContentPackage,
   EditorialBrief,
   MasterContent,
@@ -18,6 +20,13 @@ export interface ArticleExecutionPlan {
   revision: number;
   parentPackageId?: string;
   agent: ArticleReactAgent;
+  prepareMedia?: (
+    document: ArticleDocument,
+    task: TaskContext,
+  ) => Promise<{
+    document: ArticleDocument;
+    assets: ContentAsset[];
+  }>;
 }
 
 export interface RunArticlePipelineRequest {
@@ -87,6 +96,9 @@ export class ArticlePipeline {
     if (blockers.length) {
       throw new Error(blockers.map((diagnostic) => diagnostic.message).join("；"));
     }
+    const media = await request.plan.prepareMedia?.(compilation.document, request.task);
+    const finalCompilation = media ? { ...compilation, document: media.document } : compilation;
+    const assets = media?.assets ?? [];
     const finalQuality: QualityReport = {
       id: `quality_${compilation.sourceHash}`,
       sourceHash: compilation.sourceHash,
@@ -107,9 +119,9 @@ export class ArticlePipeline {
         input: {
           plan: planFingerprint(request.plan),
           article,
-          compilation,
+          compilation: finalCompilation,
           brief,
-          assets: [],
+          assets,
           identity: request.input.identity,
           quality: finalQuality,
           origin,
@@ -119,9 +131,9 @@ export class ArticlePipeline {
       () =>
         this.packageBuilder.build({
           article,
-          compilation,
+          compilation: finalCompilation,
           brief,
-          assets: [],
+          assets,
           identity: request.input.identity,
           quality: finalQuality,
           compilerVersion: this.compiler.version,

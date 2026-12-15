@@ -1,7 +1,13 @@
 import { expect, test } from "vitest";
-import { ArticleSchemaVersion, ArticleSourceFormat } from "@trendpublish/contracts";
+import {
+  ArticleSchemaVersion,
+  ArticleSourceFormat,
+  DEFAULT_ARTICLE_CONTENT_SETTINGS,
+} from "@trendpublish/contracts";
 import { MemoryTaskStore, TaskFingerprintConflictError, TaskRunner } from "#runtime";
 import type { ArticleReactAgent } from "./extensions.ts";
+import { buildArticleMedia } from "./editorial-media.ts";
+import { verifyContentPackageChecksum } from "./package-builder.ts";
 import { ArticlePipeline, type ArticleExecutionPlan } from "./pipeline.ts";
 import type { ArticleInput, EditorialBrief } from "./domain.ts";
 
@@ -64,6 +70,41 @@ test("pipeline runs the ReAct agent and checkpoints compilation and packaging", 
   const taskIds = (await store.list("article-happy")).map((record) => record.taskId);
   expect(taskIds).toContain("build/compiler");
   expect(taskIds).toContain("build/package");
+});
+
+test("pipeline freezes distinct cover and inline illustrations in the content package", async () => {
+  const pipeline = new ArticlePipeline({ now: fixedNow, idFactory: sequentialIds() });
+  const result = await pipeline.run({
+    input,
+    plan: plan({
+      prepareMedia: (document) =>
+        buildArticleMedia({
+          document,
+          settings: DEFAULT_ARTICLE_CONTENT_SETTINGS,
+          generate: async ({ key, alt }) => ({
+            id: key,
+            mediaType: "image",
+            source: { uri: `object://assets/${key}.jpg` },
+            checksum: "a".repeat(64),
+            mimeType: "image/jpeg",
+            alt,
+          }),
+        }),
+    }),
+    task: new TaskRunner(new MemoryTaskStore()).forJob("content-picture-policy"),
+  });
+  const { contentPackage } = result;
+  expect(contentPackage.document.coverAssetId).toBe("cover");
+  expect(contentPackage.document.root.children).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: "paragraph",
+        children: [expect.objectContaining({ type: "asset", assetId: "body-1" })],
+      }),
+    ]),
+  );
+  expect(contentPackage.assets.map((asset) => asset.id)).toEqual(["cover", "body-1"]);
+  expect(await verifyContentPackageChecksum(contentPackage)).toBe(true);
 });
 
 test("blocking compiler diagnostics prevent building a content package", async () => {

@@ -31,6 +31,11 @@ import type {
 } from "../domain.ts";
 import { articleAssetUri, escapeHtmlAttribute } from "../rendering/article-html-renderer.ts";
 import { resolvePublicationLayout } from "../layout-policy.ts";
+import {
+  prepareWeixinHotTopicLayout,
+  WEIXIN_HOT_TOPIC_MEDIA_VERSION,
+  WEIXIN_HOT_TOPIC_TEMPLATE_ID,
+} from "./weixin-hot-topic-layout.ts";
 import { WeixinArticlePreparationAgent } from "./weixin-preparation-agent.ts";
 import type { WeixinLayoutRender } from "./weixin-layout/index.ts";
 import { WEIXIN_ARTICLE_PROFILE, type WeixinArticleVariantPayload } from "./weixin-profile.ts";
@@ -102,6 +107,9 @@ export class WeixinChannelAdapter implements ChannelAdapter {
       outputMode: layout.outputMode,
       templateChecksum: layout.templateChecksum,
       prompt: layout.prompt,
+      ...(layout.selection.templateId === WEIXIN_HOT_TOPIC_TEMPLATE_ID
+        ? { mediaVersion: WEIXIN_HOT_TOPIC_MEDIA_VERSION }
+        : {}),
     };
   }
 
@@ -184,6 +192,19 @@ export class WeixinChannelAdapter implements ChannelAdapter {
       account,
       options: { getTemplate: this.options.resolveTemplate ?? (async () => null) },
     });
+    if (layout.selection.templateId === WEIXIN_HOT_TOPIC_TEMPLATE_ID) {
+      return await prepareWeixinHotTopicLayout({
+        contentPackage,
+        destination,
+        layout,
+        image: context.image,
+        coverSpec: WEIXIN_COVER_IMAGE_SPEC,
+        contentImageSpec: WEIXIN_CONTENT_IMAGE_SPEC,
+        task: context.task,
+        fetcher: this.options.fetcher,
+        objectStorage: this.options.objectStorage,
+      });
+    }
     return await new WeixinArticlePreparationAgent({
       model,
       image: context.image,

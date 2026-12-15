@@ -46,7 +46,7 @@ export const WEIXIN_ARTICLE_PROFILE: PublicationTypeProfile<WeixinArticleVariant
         id: "cover-image",
         name: "封面图片生成（可选）",
         description:
-          "可选配置 MiniMax / DashScope 图片生成连接以生成 AI 定制封面；未配置时自动使用内置默认封面兜底。",
+          "可选关联本地生图或其他图片生成连接，为文章制作定制封面；未配置时自动使用内置默认封面兜底。",
         capability: "image",
         required: false,
       },

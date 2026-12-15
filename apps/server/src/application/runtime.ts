@@ -35,11 +35,15 @@ import {
   SourceGatherer,
   WorkspaceContentPlanResolver,
 } from "#article/application";
+import { buildArticleMedia } from "../domain/article/editorial-media.ts";
 import type { WorkspaceRepository } from "#workspace";
 import { JobType, WorkspaceKind } from "@trendpublish/contracts";
 import {
   ChannelRegistry,
   FetchPublicationAssetLoader,
+  createWeixinGeneratedAsset,
+  WEIXIN_COVER_IMAGE_SPEC,
+  WEIXIN_CONTENT_IMAGE_SPEC,
   PublicationRunner,
   PublishingApplication,
   WeixinChannelAdapter,
@@ -268,6 +272,40 @@ export async function createLocalApplicationRuntime(
     jobs,
     tasks,
     planResolver,
+    prepareMedia: async (plan, document, task) => {
+      const settings = plan.contentSettings!;
+      const image = plan.connections.image
+        ? await connectors.get(plan.connections.image, ImageCapability)
+        : undefined;
+      return await buildArticleMedia({
+        document,
+        settings,
+        generate: (request) =>
+          task
+            .scope("content-images")
+            .run(
+              {
+                id: request.key,
+                version: "1",
+                input: { ...request, connectionId: plan.connections.image },
+              },
+              (signal, imageTask) =>
+                createWeixinGeneratedAsset({
+                  ...request,
+                  image,
+                  signal,
+                  traceId: imageTask.jobId,
+                  taskId: imageTask.taskId,
+                  task: imageTask,
+                  fetcher: fetch,
+                  objectStorage: objects,
+                  source: request.role === "cover" ? "content-cover" : "content-illustration",
+                  deliverySpec:
+                    request.role === "cover" ? WEIXIN_COVER_IMAGE_SPEC : WEIXIN_CONTENT_IMAGE_SPEC,
+                }),
+            ),
+      });
+    },
     consumedSources,
     sourceGatherer,
     events,

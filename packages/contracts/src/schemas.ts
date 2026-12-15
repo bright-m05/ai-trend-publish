@@ -341,6 +341,7 @@ export const importOpmlSchema = z.object({
 
 export const applySourcePackSchema = z.object({
   packId: idParam,
+  modelConnectionId: idParam.optional(),
 });
 
 export const saveContentPlanSchema = z
@@ -355,6 +356,15 @@ export const saveContentPlanSchema = z
     emptySignalPolicy: z
       .enum([EmptySignalPolicy.Skip, EmptySignalPolicy.Force])
       .default(EmptySignalPolicy.Skip),
+    contentSettings: z
+      .object({
+        targetLength: z.number().int().min(200).max(10000),
+        minBodyImages: z.number().int().min(0).max(4),
+        maxBodyImages: z.number().int().min(0).max(4),
+        separateCover: z.boolean(),
+      })
+      .nullable()
+      .optional(),
     connections: z.record(z.string().min(1).max(80), idParam),
     agent: z
       .object({
@@ -380,6 +390,25 @@ export const saveContentPlanSchema = z
       .default({ destinations: [] }),
   })
   .superRefine((value, context) => {
+    const settings = value.contentSettings;
+    if (settings && settings.minBodyImages > settings.maxBodyImages) {
+      context.addIssue({
+        code: "custom",
+        path: ["contentSettings", "maxBodyImages"],
+        message: "内文图上限不能小于下限",
+      });
+    }
+    if (
+      settings &&
+      (settings.maxBodyImages > 0 || settings.separateCover) &&
+      !value.connections.image
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["connections", "image"],
+        message: "请为内容方案选择图片生成连接",
+      });
+    }
     const keys = value.publishing.destinations.map(
       (destination) => `${destination.accountId}:${destination.publicationType}`,
     );

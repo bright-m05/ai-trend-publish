@@ -24,6 +24,8 @@ import { ChannelRegistry } from "../profile.ts";
 import { PublicationRunner } from "../publication-runner.ts";
 import { PublishingApplication } from "../publishing-application.ts";
 import { FetchPublicationAssetLoader, WeixinChannelAdapter } from "./weixin.ts";
+import { ensureBuiltInPublicationTemplates } from "../../../application/built-in-publication-templates.ts";
+import { WEIXIN_HOT_TOPIC_TEMPLATE_ID } from "./weixin-hot-topic-layout.ts";
 import { WeixinArticlePreparationAgent } from "./weixin-preparation-agent.ts";
 import { createExtensionChannelRegistrations } from "./extension-channels.ts";
 import { WEIXIN_LAYOUT_SPEC_EXAMPLE } from "./weixin-layout/index.ts";
@@ -68,6 +70,75 @@ test("weixin preparation agent exposes only mode-specific tools", () => {
     "create_cover_asset",
     "submit_weixin_article",
   ]);
+});
+
+test("hotspot WeChat preparation renders independent cover and content pictures without delivery", async () => {
+  const workspace = new MemoryWorkspaceRepository();
+  await ensureBuiltInPublicationTemplates(workspace);
+  const uploaded = { cover: 0, content: 0, draft: 0 };
+  const adapter = new WeixinChannelAdapter({
+    resolveClient: async () => client(uploaded),
+    assetLoader: new FetchPublicationAssetLoader(),
+    resolveTemplate: (id) => workspace.get(WorkspaceKind.ChannelTemplate, id),
+    model: channelModel(),
+  });
+  const article = contentPackage();
+  const unillustrated = {
+    ...article,
+    assets: [],
+    document: {
+      ...article.document,
+      coverAssetId: undefined,
+      root: {
+        ...article.document.root,
+        children: [
+          {
+            id: "long-text",
+            type: "paragraph" as const,
+            children: [{ id: "article-text", type: "text" as const, text: "热点正文" }],
+          },
+        ],
+      },
+    },
+  };
+  const calls: string[] = [];
+  const prepared = await adapter.prepare(
+    unillustrated,
+    {
+      ...publicationDestination(),
+      channel: ChannelId.WeixinWeb,
+      layout: { mode: "template", templateId: WEIXIN_HOT_TOPIC_TEMPLATE_ID },
+    },
+    { ...channelAccount(), channel: ChannelId.WeixinWeb },
+    {
+      now: fixedNow,
+      task: new TaskRunner(new MemoryTaskStore()).forJob("hot-media-test"),
+      image: {
+        async generate(input) {
+          calls.push(input.aspect_ratio!);
+          const bytes = await sharp({
+            create: {
+              width: 80,
+              height: 60,
+              channels: 3,
+              background: input.aspect_ratio === "16:9" ? "blue" : "orange",
+            },
+          })
+            .png()
+            .toBuffer();
+          return { images: [{ base64: bytes.toString("base64"), mimeType: "image/png" }] };
+        },
+      },
+    },
+  );
+  expect(calls).toEqual(["16:9", "4:3"]);
+  expect(prepared.body.content).toMatch(/热点正文/);
+  expect(prepared.body.content.match(/<img\s/g)).toHaveLength(1);
+  const coverId = prepared.metadata?.coverAssetId;
+  expect(typeof coverId).toBe("string");
+  expect(prepared.metadata?.contentAssetIds).toHaveLength(1);
+  expect(prepared.metadata?.contentAssetIds).not.toContain(coverId);
+  expect(uploaded).toEqual({ cover: 0, content: 0, draft: 0 });
 });
 
 test("weixin adapter checkpoints uploads and draft creation independently", async () => {

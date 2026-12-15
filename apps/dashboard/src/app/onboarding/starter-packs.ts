@@ -104,7 +104,7 @@ export const ONBOARDING_STARTER_PACKS: readonly OnboardingStarterPack[] = [
     sourcePackId: "cn-cross-platform-hotlists",
     sourceTags: ["全网热点"],
     strategyId: ContentStrategyId.DailyBrief,
-    planName: "全网跨平台热点日报",
+    planName: "全网热点 · 跨平台热榜",
     sampleTopic: "找出今天至少两个主榜共同关注的话题，给出原始链接，并用辅榜补充角度。",
     identity: {
       name: "全网热点主编",

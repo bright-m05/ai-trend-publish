@@ -5,6 +5,7 @@ import {
   type WritingStyleRules,
   type WritingStyleSelection,
 } from "@trendpublish/contracts";
+import { HOT_TOPIC_STYLE_RULES } from "../article/application/hot-topic-editorial.ts";
 import type { ChannelAccount, PublicationDestination } from "./domain.ts";
 
 const BUILT_IN_TIMESTAMP = "2026-01-01T00:00:00.000Z";
@@ -46,6 +47,17 @@ export const BUILT_IN_WRITING_STYLES: readonly WritingStyle[] = [
       titlePattern: "用事实+影响一句话交代变化，干净利落",
       guidance: "开头 2 句交代核心结论，正文按「发生了什么 / 影响 / 下一步」分块展开。",
     },
+    revision: 1,
+    createdAt: BUILT_IN_TIMESTAMP,
+    updatedAt: BUILT_IN_TIMESTAMP,
+  },
+  {
+    id: "preset:cn-cross-platform-hotspots",
+    name: "全网热点 · 首屏核查",
+    description: "标题聚焦已核实的新变化，首屏兑现阅读承诺，正文用可回查的证据推进。",
+    enabled: true,
+    builtIn: true,
+    rules: HOT_TOPIC_STYLE_RULES,
     revision: 1,
     createdAt: BUILT_IN_TIMESTAMP,
     updatedAt: BUILT_IN_TIMESTAMP,

@@ -1,5 +1,8 @@
 import { api, parseJson } from "./client.ts";
 import type {
+  Automation,
+  ContentIdentity,
+  ContentPlan,
   ConsumedSourceItem,
   SaveSourcePayload,
   Source,
@@ -59,10 +62,15 @@ export const listSourceSignals = (id: string) =>
     }),
   );
 
-export const applySourcePack = (packId: string) =>
-  parseJson<{ created: Source[]; skipped: number; packName: string }>(
-    api.api.sources.packs.apply.$post({ json: { packId } }),
-  );
+export const applySourcePack = (packId: string, modelConnectionId?: string) =>
+  parseJson<{
+    created: Source[];
+    skipped: number;
+    packName: string;
+    identity?: ContentIdentity;
+    contentPlan?: ContentPlan;
+    automation?: Automation;
+  }>(api.api.sources.packs.apply.$post({ json: { packId, modelConnectionId } }));
 
 export const importOpml = (opml: string, tags: string[] = []) =>
   parseJson<{ created: Source[]; skipped: number; totalParsed: number }>(

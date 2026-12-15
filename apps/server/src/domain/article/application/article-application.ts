@@ -66,6 +66,10 @@ export interface ArticleApplicationOptions {
   consumedSources?: ConsumedSourceStore;
   sourceGatherer?: SourceGatherer;
   pipeline?: ArticlePipeline;
+  prepareMedia?: (
+    plan: ContentPlan,
+    ...args: Parameters<NonNullable<ArticleExecutionPlan["prepareMedia"]>>
+  ) => ReturnType<NonNullable<ArticleExecutionPlan["prepareMedia"]>>;
   now?: () => Date;
   events?: RuntimeEventPublisher;
   runs?: Pick<RunManager, "onTaskActivity" | "completeContent" | "completeWithoutPublication">;
@@ -136,6 +140,10 @@ export class ArticleApplication {
       const identity = await this.options.workspace.get(WorkspaceKind.Identity, plan.identityId);
       if (!identity || !identity.enabled) throw new Error("内容方案绑定的内容身份不存在或已禁用");
       const executionPlan = await this.options.planResolver.resolve(plan);
+      const media = this.options.prepareMedia;
+      if (plan.contentSettings && media) {
+        executionPlan.prepareMedia = (document, task) => media(plan, document, task);
+      }
       const knowledgeMaterials = await this.loadKnowledgeMaterials(plan);
       const taskContext = this.taskRunner.forJob(job.id);
 
@@ -209,6 +217,17 @@ export class ArticleApplication {
         requestedAt: job.createdAt,
         metadata: {
           ...job.input.metadata,
+          ...(plan.contentSettings
+            ? {
+                articleTargetLength: plan.contentSettings.targetLength,
+                instructions: [
+                  job.input.metadata?.instructions,
+                  `内容方案要求正文目标约 ${plan.contentSettings.targetLength} 字，标题、摘要、出处不计。优先充实可核实的细节、影响和上下文，证据不足时不凑字数。`,
+                ]
+                  .filter(Boolean)
+                  .join("\n"),
+              }
+            : {}),
           ...(preGather
             ? {
                 preGatheredBriefing: preGather.briefing as unknown as ArticleMetadataValue,

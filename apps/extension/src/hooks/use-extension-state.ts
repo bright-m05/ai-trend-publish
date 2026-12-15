@@ -113,8 +113,14 @@ export function useExtensionState() {
   );
 
   const scanAndImportLoggedIn = useCallback(
-    (platforms?: ExtensionPlatformId[]) =>
-      runAction("scan-import", { type: "SCAN_AND_IMPORT_LOGGED_IN", platforms, autoBind: true }),
+    (platforms?: ExtensionPlatformId[], autoBind = true) =>
+      runAction("scan-import", { type: "SCAN_AND_IMPORT_LOGGED_IN", platforms, autoBind }),
+    [runAction],
+  );
+
+  const importSelectedAccounts = useCallback(
+    (slotIds: string[]) =>
+      runAction("import-selected", { type: "IMPORT_SELECTED_ACCOUNTS", slotIds }),
     [runAction],
   );
 
@@ -186,6 +192,7 @@ export function useExtensionState() {
     testConnection,
     exchangePairingTicket,
     scanAndImportLoggedIn,
+    importSelectedAccounts,
     captureCurrentAccount,
     startAddAccount,
     startReloginAccount,

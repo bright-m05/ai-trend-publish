@@ -188,6 +188,9 @@ export const contentPlans = sqliteTable(
       .$type<EmptySignalPolicy>()
       .notNull()
       .default("skip"),
+    contentSettings: text("content_settings", { mode: "json" }).$type<{
+      value: ContentPlan["contentSettings"];
+    }>(),
     connections: text("connections", { mode: "json" }).$type<Record<string, string>>().notNull(),
     agent: text("agent", { mode: "json" }).$type<ContentPlan["agent"]>(),
     publishing: text("publishing", { mode: "json" }).$type<ContentPlan["publishing"]>().notNull(),

@@ -7,6 +7,7 @@ import {
 } from "@trendpublish/contracts";
 import { getPlatformDriver, PLATFORM_DRIVERS, PlatformDriverError } from "../drivers/index.ts";
 import { t } from "../i18n/index.ts";
+import { resolveAccountImport } from "../lib/account-import.ts";
 import { installPlatformDnrRules } from "../lib/dnr.ts";
 import {
   batchImportLoggedInAccounts,
@@ -198,8 +199,9 @@ async function handleCommand(command: BackgroundCommand): Promise<BackgroundResp
     }
 
     case "SCAN_AND_IMPORT_LOGGED_IN": {
-      const targetDrivers = command.platforms?.length
-        ? PLATFORM_DRIVERS.filter((driver) => command.platforms!.includes(driver.meta.id))
+      const platforms = command.platforms;
+      const targetDrivers = platforms
+        ? PLATFORM_DRIVERS.filter((driver) => platforms.includes(driver.meta.id))
         : PLATFORM_DRIVERS;
       const existingSlots = await listPublicAccountSlots();
       const batch = await batchImportLoggedInAccounts(targetDrivers, existingSlots);
@@ -211,25 +213,22 @@ async function handleCommand(command: BackgroundCommand): Promise<BackgroundResp
         return { ...current, platforms: nextPlatforms };
       });
       const allSlots = await refreshVaultSlotsInRuntime();
+      const importedSlots = resolveAccountImport(
+        batch.imported.length ? batch.imported : allSlots,
+        { platforms },
+      ).slots;
       const settings = await getSettings();
       let boundCount = 0;
       if (settings.serverUrl && settings.pairingToken) {
         await syncWithServer({ allowAutoRun: false });
-        if (command.autoBind !== false && allSlots.length > 0) {
+        if (command.autoBind !== false && importedSlots.length > 0) {
           const client = new TrendPublishServerClient({
             serverUrl: settings.serverUrl,
             pairingToken: settings.pairingToken,
           });
-          const bindSlots = (batch.imported.length > 0 ? batch.imported : allSlots).map((slot) => ({
-            slotId: slot.slotId,
-            platform: slot.platform,
-            ...(slot.label ? { label: slot.label } : {}),
-            platformUserId: slot.platformUserId,
-            username: slot.username,
-          }));
           try {
-            const bindRes = await client.autoBindAccounts(bindSlots);
-            boundCount = bindRes.created.length;
+            const bindRes = await bindPublishingAccounts(client, importedSlots);
+            boundCount = bindRes.created;
           } catch {
             // Auto-bind is best-effort; vault import still succeeded locally.
           }
@@ -242,7 +241,7 @@ async function handleCommand(command: BackgroundCommand): Promise<BackgroundResp
             ? t("bg.importedAndBound", { imported: batch.imported.length, bound: boundCount })
             : t("bg.imported", { imported: batch.imported.length })
           : boundCount > 0
-            ? t("bg.vaultBound", { total: allSlots.length, bound: boundCount })
+            ? t("bg.vaultBound", { total: importedSlots.length, bound: boundCount })
             : batch.skipped > 0
               ? t("bg.scanAllInVault", { skipped: batch.skipped })
               : t("bg.scanNoneFound");
@@ -252,6 +251,31 @@ async function handleCommand(command: BackgroundCommand): Promise<BackgroundResp
         importedCount: batch.imported.length,
         boundCount,
         message: summary,
+      };
+    }
+
+    case "IMPORT_SELECTED_ACCOUNTS": {
+      const settings = await getSettings();
+      if (!settings.serverUrl || !settings.pairingToken) {
+        return { ok: false, error: t("bg.importSelectionNeedsPairing") };
+      }
+      const selected = resolveAccountImport(await listPublicAccountSlots(), {
+        slotIds: command.slotIds,
+      });
+      if (selected.missing || selected.slots.length === 0) {
+        return { ok: false, error: t("bg.importSelectionUnavailable") };
+      }
+      const client = new TrendPublishServerClient({
+        serverUrl: settings.serverUrl,
+        pairingToken: settings.pairingToken,
+      });
+      const result = await bindPublishingAccounts(client, selected.slots);
+      await syncWithServer({ allowAutoRun: false });
+      return {
+        ok: true,
+        runtime: await getRuntimeState(),
+        boundCount: result.created,
+        message: t("bg.importSelectionDone", result),
       };
     }
 
@@ -389,6 +413,20 @@ async function handleCommand(command: BackgroundCommand): Promise<BackgroundResp
       };
     }
   }
+}
+
+async function bindPublishingAccounts(
+  client: TrendPublishServerClient,
+  slots: Parameters<TrendPublishServerClient["autoBindAccounts"]>[0],
+): Promise<{ created: number; skipped: number }> {
+  const result = { created: 0, skipped: 0 };
+  // The server accepts at most 40 accounts per request.
+  for (let start = 0; start < slots.length; start += 40) {
+    const batch = await client.autoBindAccounts(slots.slice(start, start + 40));
+    result.created += batch.created.length;
+    result.skipped += batch.skipped;
+  }
+  return result;
 }
 
 async function checkPlatforms(

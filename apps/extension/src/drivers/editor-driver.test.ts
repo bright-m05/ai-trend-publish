@@ -268,6 +268,128 @@ describe("editor-inject browser delivery", () => {
     expect(phases()).toEqual(["probe", "fill", "check", "save"]);
   });
 
+  test("remembers a draft ID after interrupted verification and reopens it without saving again", async () => {
+    const { state, execute, reply, chrome, phases, checkpoints } = browserFixture();
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(htmlResponse(home, "user_name: 'account-a'"));
+    let canVerify = false;
+    execute.mockImplementation(async ({ args: [, command] }) => {
+      if (command.phase === "fill") return reply({ status: "filled", imageCount: 0 });
+      if (command.phase === "save") {
+        state.url += "&appmsgid=456";
+        state.documentId = "saved-document";
+        return reply({ status: "dispatched" });
+      }
+      if (command.phase === "verify") return reply({ status: canVerify ? "ready" : "waiting" });
+      return reply({ status: "ready" });
+    });
+
+    const context = delivery(fetcher);
+    const first = expect(weixinWebDriver.publish(context)).rejects.toMatchObject({
+      code: "API_ERROR",
+    });
+    await vi.runAllTimersAsync();
+    await first;
+    expect(checkpoints()["delivery-weixin"]).toMatchObject({ state: "pending", draftId: "456" });
+
+    canVerify = true;
+    const retry = expect(weixinWebDriver.publish(context)).resolves.toMatchObject({
+      externalId: "456",
+    });
+    await vi.runAllTimersAsync();
+    await retry;
+    const reopened = new URL(chrome.tabs.create.mock.calls[1]![0].url);
+    expect(reopened.searchParams.get("appmsgid")).toBe("456");
+    expect(reopened.searchParams.has("isNew")).toBe(false);
+    expect(phases().filter((phase) => phase === "save")).toHaveLength(1);
+    expect(checkpoints()["delivery-weixin"]).toMatchObject({ state: "saved", draftId: "456" });
+  });
+
+  test("recovers a saved draft from the draft list without clicking save again", async () => {
+    const { state, execute, reply, chrome, phases } = browserFixture();
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+      if (String(input).includes("action=list_ex")) {
+        return Response.json({
+          base_resp: { ret: 0 },
+          app_msg_list: [
+            { appmsgid: 801, title: "回归测试草稿", update_time: Math.floor(Date.now() / 1000) },
+          ],
+        });
+      }
+      return htmlResponse(home, "user_name: 'account-a'");
+    });
+    execute.mockImplementation(async ({ args: [, command] }) => {
+      if (command.phase === "fill") return reply({ status: "filled", imageCount: 0 });
+      if (command.phase === "save") {
+        state.url = home;
+        throw new Error("The document was unloaded.");
+      }
+      if (command.phase === "verify") return reply({ status: "ready" });
+      return reply({ status: "ready" });
+    });
+
+    const result = expect(weixinWebDriver.publish(delivery(fetcher))).resolves.toMatchObject({
+      externalId: "801",
+      stage: "draft",
+    });
+    await vi.runAllTimersAsync();
+    await result;
+    const reviewTab = new URL(chrome.tabs.update.mock.calls.at(-1)![1].url!);
+    expect(reviewTab.searchParams.get("appmsgid")).toBe("801");
+    expect(reviewTab.searchParams.has("isNew")).toBe(false);
+    expect(phases().filter((phase) => phase === "save")).toHaveLength(1);
+    await expect(weixinWebDriver.publish(delivery(fetcher, "reissued"))).resolves.toMatchObject({
+      externalId: "801",
+    });
+    expect(phases().filter((phase) => phase === "save")).toHaveLength(1);
+  });
+
+  test("sends a standalone cover to the native cover stage and stops if it is unconfirmed", async () => {
+    const { execute, reply, phases, checkpoints } = browserFixture();
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(htmlResponse(home, "user_name: 'account-a'"));
+    const context = delivery(fetcher);
+    context.payload.assets = [
+      {
+        id: "cover",
+        role: "cover",
+        mimeType: "image/jpeg",
+        filename: "cover.jpg",
+        checksum: "a".repeat(64),
+      },
+    ];
+    context.loadAsset = vi.fn().mockResolvedValue({
+      filename: "cover.jpg",
+      mimeType: "image/jpeg",
+      bytes: Uint8Array.of(1, 2, 3),
+    });
+    execute.mockImplementation(async ({ args: [, command] }) => {
+      if (command.phase === "fill") {
+        expect(command.content.html).not.toContain("data:image");
+        return reply({ status: "filled", imageCount: 0 });
+      }
+      if (command.phase === "cover") {
+        expect(command.cover).toEqual({
+          filename: "cover.jpg",
+          mimeType: "image/jpeg",
+          base64: "AQID",
+        });
+        return reply({ status: "waiting" });
+      }
+      return reply({ status: "ready" });
+    });
+    const result = expect(weixinWebDriver.publish(context)).rejects.toMatchObject({
+      code: "ASSET_ERROR",
+    });
+    await vi.runAllTimersAsync();
+    await result;
+    expect(phases()).toContain("cover");
+    expect(phases()).not.toContain("save");
+    expect(checkpoints()).toEqual({});
+  });
+
   test("does not dispatch a draft when embedded images have not finished uploading", async () => {
     const { execute, reply, chrome, phases } = browserFixture();
     const fetcher = vi

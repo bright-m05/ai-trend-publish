@@ -531,7 +531,12 @@ export function createExtensionChannelRegistrations(options: {
           spec.bodyMode === "html" ? "html" : spec.bodyMode === "markdown" ? "markdown" : "text",
         ],
         optionalArtifacts: ["cover", "content-images"],
-        publisherTools: [BROWSER_EXTENSION_TOOL],
+        publisherTools: [
+          BROWSER_EXTENSION_TOOL,
+          ...(spec.id === ChannelId.WeixinWeb
+            ? (WEIXIN_ARTICLE_PROFILE.definition.publisherTools ?? [])
+            : []),
+        ],
         ...(spec.id === ChannelId.WeixinWeb
           ? { layout: WEIXIN_ARTICLE_PROFILE.definition.layout }
           : {}),

@@ -94,6 +94,7 @@ export function toContentPlan(row: typeof contentPlans.$inferSelect): ContentPla
     sourceIds: row.sourceIds ?? [],
     sourceTags: row.sourceTags ?? [],
     emptySignalPolicy: row.emptySignalPolicy ?? "skip",
+    ...(row.contentSettings ? { contentSettings: row.contentSettings.value } : {}),
     connections: row.connections,
     ...(row.agent ? { agent: row.agent } : {}),
     publishing: row.publishing,

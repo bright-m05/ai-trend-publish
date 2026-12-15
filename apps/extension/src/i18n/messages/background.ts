@@ -13,6 +13,9 @@ export const backgroundMessages = defineMessages(
     "bg.scanNoneFound":
       "扫描完成：当前浏览器未检测到已登录的创作者平台，请先登录目标平台或点击「+ 添加账号」",
     "bg.unsupportedPlatform": "不支持的平台：{platform}",
+    "bg.importSelectionNeedsPairing": "请先配对 TrendPublish 工作台，再导入发布账号。",
+    "bg.importSelectionUnavailable": "请在本机保险库选中有效账号后重试。",
+    "bg.importSelectionDone": "已导入 {created} 个发布账号，跳过 {skipped} 个。",
     "bg.accountCaptured": "已加密导入{platform}账号「{username}」至本机隔离保险库",
     "bg.guidedLoginDone":
       "已完成{platform}账号「{username}」登录并加密存入保险库，主浏览器会话已还原",
@@ -46,6 +49,12 @@ export const backgroundMessages = defineMessages(
     "bg.scanNoneFound":
       'Scan complete: no signed-in creator platforms detected. Sign in to a platform first or click "+ Add account"',
     "bg.unsupportedPlatform": "Unsupported platform: {platform}",
+    "bg.importSelectionNeedsPairing":
+      "Pair the extension with TrendPublish before importing accounts.",
+    "bg.importSelectionUnavailable":
+      "Select available accounts from the local vault and try again.",
+    "bg.importSelectionDone":
+      "Imported {created} publishing accounts into TrendPublish; skipped {skipped}.",
     "bg.accountCaptured":
       'Encrypted and imported {platform} account "{username}" into the local isolated vault',
     "bg.guidedLoginDone":

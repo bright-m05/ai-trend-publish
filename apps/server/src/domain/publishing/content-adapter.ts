@@ -1,3 +1,5 @@
+import { articleCharacterCount, stripEditorialNotes } from "../article/editorial-text.ts";
+import { preserveArticleMedia } from "../article/editorial-media.ts";
 import {
   ArticleCompiler,
   isBlockingDiagnostic,
@@ -64,6 +66,10 @@ export async function adaptContentForWritingStyle(
   const materialsForValidation: MaterialSnapshot[] = input.contentPackage.materials.map((item) => ({
     ...item,
   }));
+  const originalMarkdown = stripEditorialNotes(input.contentPackage.source.bodyMarkdown);
+  const originalCount = articleCharacterCount(originalMarkdown);
+  const minCount = Math.ceil(originalCount * 0.88);
+  const maxCount = Math.floor(originalCount * 1.12);
   const messages: ChatMessage[] = [
     { role: "system", content: buildSystemPrompt(input.writingStyle, originalCitedIds.length > 0) },
     {
@@ -79,10 +85,11 @@ export async function adaptContentForWritingStyle(
           title: sample.title,
           text: sample.text,
         })),
+        bodyCharacterRange: [minCount, maxCount],
         original: {
           title: input.contentPackage.source.title,
           digest: input.contentPackage.source.digest,
-          bodyMarkdown: input.contentPackage.source.bodyMarkdown,
+          bodyMarkdown: originalMarkdown,
         },
         frozenEvidence: input.contentPackage.evidence.map((item) => ({
           id: item.id,
@@ -111,7 +118,7 @@ export async function adaptContentForWritingStyle(
       format: ArticleSourceFormat.Markdown,
       title: parsed.title,
       digest: parsed.digest,
-      bodyMarkdown: parsed.bodyMarkdown,
+      bodyMarkdown: stripEditorialNotes(parsed.bodyMarkdown),
     };
     const compilation = await compiler.compile({
       article: { source, assetRequests: [] },
@@ -124,7 +131,33 @@ export async function adaptContentForWritingStyle(
         diagnostic.code === DiagnosticCode.EvidenceReferenceMissing ||
         (originalCitedIds.length > 0 && diagnostic.code === EvidenceDiagnosticCode.CitationMissing),
     );
-    if (!failures.length) {
+    const rewrittenCount = articleCharacterCount(source.bodyMarkdown);
+    if (
+      !failures.length &&
+      originalCount >= 200 &&
+      (rewrittenCount < minCount || rewrittenCount > maxCount)
+    ) {
+      lastError = `保留原稿篇幅：改写后 ${rewrittenCount} 字，允许 ${minCount}–${maxCount} 字。禁止用重复讲法或扩写凑字数。`;
+      if (attempt === MAX_ATTEMPTS) {
+        const originalSource = { ...input.contentPackage.source, bodyMarkdown: originalMarkdown };
+        const original = await compiler.compile({
+          article: { source: originalSource, assetRequests: [] },
+          evidence: input.contentPackage.evidence,
+          materials: materialsForValidation,
+        });
+        return {
+          source: originalSource,
+          document: preserveArticleMedia(input.contentPackage.document, original.document),
+          adaptation: {
+            styleId: input.writingStyle.id,
+            styleName: input.writingStyle.name,
+            title: originalSource.title,
+            digest: originalSource.digest,
+            bodyMarkdown: originalMarkdown,
+          },
+        };
+      }
+    } else if (!failures.length) {
       return {
         adaptation: {
           styleId: input.writingStyle.id,
@@ -134,17 +167,18 @@ export async function adaptContentForWritingStyle(
           bodyMarkdown: source.bodyMarkdown,
         },
         source,
-        document: compilation.document,
+        document: preserveArticleMedia(input.contentPackage.document, compilation.document),
       };
     }
 
-    lastError = failures
-      .map((diagnostic) =>
-        diagnostic.code === EvidenceDiagnosticCode.CitationMissing
-          ? "原文包含有效证据引用，改写正文必须保留对应事实的 [来源](evidence://证据ID) 标记"
-          : diagnostic.message,
-      )
-      .join("；");
+    if (failures.length)
+      lastError = failures
+        .map((diagnostic) =>
+          diagnostic.code === EvidenceDiagnosticCode.CitationMissing
+            ? "原文包含有效证据引用，改写正文必须保留对应事实的 [来源](evidence://证据ID) 标记"
+            : diagnostic.message,
+        )
+        .join("；");
     const callId = response.toolCalls?.[0]?.id;
     messages.push({
       role: "assistant",
@@ -175,7 +209,7 @@ export async function adaptContentForWritingStyle(
 function buildSystemPrompt(style: WritingStyle, requireCitation: boolean): string {
   const rules = describeRules(style.rules);
   return [
-    "你是内容改写编辑。你的任务是把已完成的频道中立主稿，按照目标「写作风格」调整语域、句长节奏、段落结构、篇幅与标题表达。",
+    "你是内容改写编辑。你的任务是把已完成的频道中立主稿，按照目标「写作风格」调整语域、句长节奏、段落结构与标题表达，保持主稿原有篇幅。",
     "硬性底线（绝不可违反）：",
     "1. 保留内容身份（identity）的立场、专业深度、严谨度与禁忌，不得为了迎合平台而夸大、编造或改变原意。",
     "2. 事实核逐字保真：不得新增原文与冻结证据中不存在的数据、案例、引用或外部事实。",
@@ -183,7 +217,7 @@ function buildSystemPrompt(style: WritingStyle, requireCitation: boolean): strin
       ? "3. 引用完整保真：所有保留的事实必须继续使用原文的 [来源](evidence://证据ID) 语法，只能引用 frozenEvidence 中存在的证据 ID，正文至少保留有效证据引用。"
       : "3. 不得编造任何 [来源](evidence://...) 证据引用。",
     "4. 输出纯 Markdown 正文，禁止原始 HTML 标签与远程图片链接。",
-    "5. 禁止模板化 AI 腔（如“总而言之”“综上所述”“值得注意的是”“不仅如此”）。",
+    "5. 只改编辑表达，不增写篇幅，不输出封面构思、配图提示或编辑备注。禁止模板化 AI 腔（如“总而言之”“综上所述”“值得注意的是”“不仅如此”）。",
     ...(style.samples?.length
       ? [
           "6. voiceSamples 是目标作者的真实样文：模仿其句式节奏、转折习惯、用词偏好与语气，让成稿读起来像同一作者写的；但只学表达形式，不得照搬样文里的事实或数据。",
@@ -218,17 +252,11 @@ function describeRules(rules: WritingStyleRules): string[] {
     light: "仅在关键小标题或提示处少量点缀（全文不超过 3 个）",
     moderate: "适度使用 Emoji 增强视觉分段，不堆砌",
   };
-  const lengthLabels: Record<WritingStyleRules["lengthTarget"], string> = {
-    short: "精炼短篇（约 400-800 字）",
-    medium: "中等篇幅（约 900-1600 字）",
-    long: "完整长文（约 1600-2800 字，充分保留原文细节）",
-  };
   return [
     `- 语域：${registerLabels[rules.register]}`,
     `- 句长节奏：${rhythmLabels[rules.sentenceRhythm]}`,
     `- 结构形式：${structureLabels[rules.structure]}`,
     `- Emoji 密度：${emojiLabels[rules.emojiDensity]}`,
-    `- 篇幅目标：${lengthLabels[rules.lengthTarget]}`,
     `- 标题策略：${rules.titlePattern}`,
     ...(rules.guidance?.trim() ? [`- 补充指导：${rules.guidance.trim()}`] : []),
   ];

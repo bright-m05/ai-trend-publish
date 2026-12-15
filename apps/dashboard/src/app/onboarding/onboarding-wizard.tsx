@@ -33,6 +33,7 @@ import {
 } from "#platform/api/connections.ts";
 import { createContentPlan } from "#platform/api/content-plans.ts";
 import { createIdentity } from "#platform/api/identities.ts";
+import { startAutomationRun } from "#platform/api/automations.ts";
 import { applySourcePack } from "#platform/api/sources.ts";
 import { JobStatus, JobType } from "#platform/api/types.ts";
 import { useWorkspaceSnapshot } from "#platform/api/use-workspace-snapshot.ts";
@@ -118,9 +119,10 @@ export function OnboardingWizard() {
   const [modelStatus, setModelStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [createdModelId, setCreatedModelId] = useState<string | null>(null);
 
-  const [selectedPackId, setSelectedPackId] = useState<string>(ONBOARDING_STARTER_PACKS[0]!.id);
+  const [selectedPackId, setSelectedPackId] = useState("cn-hot-topics");
   const [starterBusy, setStarterBusy] = useState<"install" | "run" | null>(null);
   const [starterError, setStarterError] = useState<string | null>(null);
+  const [installedAutomationId, setInstalledAutomationId] = useState<string>();
   const [installedPlanId, setInstalledPlanId] = useState<string | null>(null);
   const [startedGenRunId, setStartedGenRunId] = useState<string | null>(null);
 
@@ -276,25 +278,31 @@ export function OnboardingWizard() {
     setStarterError(null);
     try {
       let planId = installedPlanId;
+      let automationId = installedAutomationId;
       if (!planId) {
-        const appliedPack = await applySourcePack(selectedPack.sourcePackId);
-        const identityRes = await createIdentity(selectedPack.identity);
-        const planRes = await createContentPlan(
-          buildStarterContentPlanPayload(selectedPack, {
-            identityId: identityRes.identity.id,
-            sourceIds: appliedPack.created.map((source) => source.id),
-            modelConnectionId: modelId,
-          }),
-        );
-        planId = planRes.contentPlan.id;
+        const appliedPack = await applySourcePack(selectedPack.sourcePackId, modelId);
+        if (appliedPack.contentPlan) {
+          planId = appliedPack.contentPlan.id;
+          automationId = appliedPack.automation?.id;
+          setInstalledAutomationId(automationId);
+        } else {
+          const identityRes = await createIdentity(selectedPack.identity);
+          const planRes = await createContentPlan(
+            buildStarterContentPlanPayload(selectedPack, {
+              identityId: identityRes.identity.id,
+              sourceIds: appliedPack.created.map((source) => source.id),
+              modelConnectionId: modelId,
+            }),
+          );
+          planId = planRes.contentPlan.id;
+        }
         setInstalledPlanId(planId);
         await qc.invalidateQueries({ queryKey: ["workspace"] });
       }
       if (runImmediately) {
-        const started = await startArticleGeneration({
-          planId,
-          requestedTopic: selectedPack.sampleTopic,
-        });
+        const started = automationId
+          ? await startAutomationRun(automationId)
+          : await startArticleGeneration({ planId, requestedTopic: selectedPack.sampleTopic });
         setStartedGenRunId(started.run.id);
         await qc.invalidateQueries({ queryKey: ["workspace"] });
         notifications.success(

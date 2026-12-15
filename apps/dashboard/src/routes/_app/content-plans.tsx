@@ -56,6 +56,7 @@ function useDuplicateContentPlan() {
         sourceIds: plan.sourceIds ?? [],
         sourceTags: plan.sourceTags ?? [],
         emptySignalPolicy: plan.emptySignalPolicy ?? "skip",
+        contentSettings: plan.contentSettings,
         connections: { ...plan.connections },
         agent: plan.agent
           ? {

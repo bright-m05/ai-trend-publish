@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import {
+  ChannelId,
   ExtensionCaptureStatus,
   ExtensionDeliveryStatus,
   type ExtensionAccountSlot,
@@ -12,6 +13,7 @@ import {
   type PreparedPublication,
   type PublishReceipt,
 } from "@trendpublish/contracts";
+import { fingerprint } from "#runtime";
 import type { DrizzleDatabase } from "./client.ts";
 import { extensionCaptures, publishDeliveries, publishExecutors } from "./schema.ts";
 
@@ -180,11 +182,40 @@ export class DrizzleExecutorStore implements ExecutorStore {
   }
 
   async enqueueDelivery(input: EnqueueDeliveryInput): Promise<StoredPublishDelivery> {
-    const existing = this.db
-      .select()
-      .from(publishDeliveries)
-      .where(eq(publishDeliveries.idempotencyKey, input.idempotencyKey))
-      .get();
+    const weixinDraft = input.channel === ChannelId.WeixinWeb && input.payload.draftOnly;
+    const idempotencyKey = weixinDraft
+      ? await fingerprint({
+          scope: "weixin-web-draft",
+          packageId: input.packageId,
+          accountId: input.accountId,
+          publicationType: input.publicationType,
+        })
+      : input.idempotencyKey;
+    const byKey = () =>
+      this.db
+        .select()
+        .from(publishDeliveries)
+        .where(eq(publishDeliveries.idempotencyKey, idempotencyKey))
+        .get();
+    const legacy = weixinDraft
+      ? this.db
+          .select()
+          .from(publishDeliveries)
+          .where(
+            and(
+              eq(publishDeliveries.packageId, input.packageId),
+              eq(publishDeliveries.accountId, input.accountId),
+              eq(publishDeliveries.channel, input.channel),
+              eq(publishDeliveries.publicationType, input.publicationType),
+            ),
+          )
+          .all()
+      : [];
+    // A prior attempt without a receipt still owns the draft slot for this package/account.
+    const existing =
+      legacy.find((row) => row.status === ExtensionDeliveryStatus.Succeeded) ??
+      byKey() ??
+      legacy[0];
     const timestamp = (input.now ?? new Date()).toISOString();
     if (existing) {
       // Only replay failures that occurred before the editor save.
@@ -260,7 +291,7 @@ export class DrizzleExecutorStore implements ExecutorStore {
         executorConnectionId: input.executorConnectionId,
         channel: input.channel,
         publicationType: input.publicationType,
-        idempotencyKey: input.idempotencyKey,
+        idempotencyKey,
         status: ExtensionDeliveryStatus.Pending,
         leaseUntil: null,
         payload: input.payload,
@@ -270,12 +301,11 @@ export class DrizzleExecutorStore implements ExecutorStore {
         createdAt: timestamp,
         updatedAt: timestamp,
       })
+      .onConflictDoNothing({ target: publishDeliveries.idempotencyKey })
       .run();
-    const inserted = this.db
-      .select()
-      .from(publishDeliveries)
-      .where(eq(publishDeliveries.id, id))
-      .get()!;
+    const inserted =
+      this.db.select().from(publishDeliveries).where(eq(publishDeliveries.id, id)).get() ?? byKey();
+    if (!inserted) throw new Error("无法确认草稿队列写入结果");
     return toDeliveryRecord(inserted);
   }
 

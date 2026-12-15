@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import {
   ChatArtifactStatus,
+  DEFAULT_ARTICLE_CONTENT_SETTINGS,
   ChatEventType,
   ChatSessionStatus,
   ChatTurnStatus,
@@ -33,6 +34,20 @@ test("Drizzle SQLite state persists normalized entities, cascades child tables, 
     });
     await first.workspace.save(WorkspaceKind.Identity, identity);
 
+    const plan = createWorkspaceEntity({
+      id: "plan-1",
+      name: "Hot topics",
+      identityId: identity.id,
+      enabled: true,
+      knowledgeBaseIds: [],
+      sourceIds: [],
+      sourceTags: [],
+      connections: {},
+      contentSettings: DEFAULT_ARTICLE_CONTENT_SETTINGS,
+      publishing: { destinations: [] },
+    });
+    await first.workspace.save(WorkspaceKind.ContentPlan, plan);
+
     const kb = createWorkspaceEntity({
       id: "kb-1",
       name: "Research KB",
@@ -60,6 +75,8 @@ test("Drizzle SQLite state persists normalized entities, cascades child tables, 
     await reopened.ensureSchema();
     const restoredIdentity = await reopened.workspace.get(WorkspaceKind.Identity, identity.id);
     expect(restoredIdentity?.forbiddenTopics).toEqual(["spam"]);
+    const restoredPlan = await reopened.workspace.get(WorkspaceKind.ContentPlan, plan.id);
+    expect(restoredPlan?.contentSettings).toEqual(DEFAULT_ARTICLE_CONTENT_SETTINGS);
 
     const restoredKb = await reopened.workspace.get(WorkspaceKind.KnowledgeBase, kb.id);
     expect(restoredKb?.documents).toHaveLength(2);
@@ -249,5 +266,52 @@ test("Drizzle SQLite ChatBot sessions, events, artifacts and cascade delete work
     expect(await db.chats.listEvents(session.id)).toEqual([]);
   } finally {
     db.close();
+  }
+});
+
+test("WeChat draft queue keeps one delivery per package and account across re-adaptation", async () => {
+  const database = createSqliteDatabase(":memory:");
+  try {
+    await database.ensureSchema();
+    const { executors } = database;
+    const draft = {
+      jobId: "draft-job",
+      packageId: "package-draft",
+      destinationId: "weixin-destination",
+      accountId: "weixin-account",
+      executorConnectionId: "extension",
+      channel: "weixin-web",
+      publicationType: "article",
+      idempotencyKey: "original-render",
+      payload: {
+        title: "文章标题",
+        digest: "摘要",
+        format: "html" as const,
+        content: "<p>正文</p>",
+        draftOnly: true,
+        assets: [],
+      },
+      prepared: {} as Parameters<typeof executors.enqueueDelivery>[0]["prepared"],
+    };
+    const original = await executors.enqueueDelivery(draft);
+    await executors.claimDelivery(original.id, draft.executorConnectionId);
+    await executors.completeDelivery({
+      id: original.id,
+      executorConnectionId: draft.executorConnectionId,
+      status: "failed",
+      error: "无法确认微信公众号是否已保存草稿。",
+    });
+    const same = await executors.enqueueDelivery({
+      ...draft,
+      jobId: "rerun",
+      destinationId: "another-destination",
+      idempotencyKey: "adapted-render",
+      payload: { ...draft.payload, title: "改写标题" },
+    });
+    expect(same.id).toBe(original.id);
+    expect(same.status).toBe("failed");
+    expect(await executors.listDeliveries({})).toHaveLength(1);
+  } finally {
+    database.close();
   }
 });

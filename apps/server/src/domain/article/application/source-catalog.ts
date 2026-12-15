@@ -24,6 +24,7 @@ const IGNORED_LINK_PATTERNS = [
 const NAV_CHROME_TAGS = new Set(["nav", "header", "footer", "aside"]);
 
 export const SOURCE_PACKS: readonly SourcePackDefinition[] = [
+  ...TRENDING_SOURCE_PACKS,
   {
     id: "ai-engineering-frontier",
     name: "AI 工程与前沿论文雷达",
@@ -233,7 +234,6 @@ export const SOURCE_PACKS: readonly SourcePackDefinition[] = [
       },
     ],
   },
-  ...TRENDING_SOURCE_PACKS,
 ];
 
 export function findSourcePack(packId: string): SourcePackDefinition | undefined {

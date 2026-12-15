@@ -4,6 +4,8 @@ import {
   type SourcePackDefinition,
 } from "@trendpublish/contracts";
 
+import { CROSS_PLATFORM_HOTLIST_PACK_ID } from "./hot-topic-editorial.ts";
+
 const hotTopicsTag = "全网热点";
 const sportsTag = "中国体育";
 const snapshotsUrl = "https://solarhell.github.io/hot-search-crawler/latest.json";
@@ -44,10 +46,10 @@ function siteMonitor(
 
 export const TRENDING_SOURCE_PACKS: readonly SourcePackDefinition[] = [
   {
-    id: "cn-cross-platform-hotlists",
+    id: CROSS_PLATFORM_HOTLIST_PACK_ID,
     name: "全网热点 · 跨平台热榜",
     description:
-      "用微博、百度、今日头条和公众号 24h 热文发现同题热点，再用六个辅榜补充视角和核对热度。部分榜单依赖公开聚合服务。",
+      "一键配置 10 个热榜来源、内容身份、内容方案和手动任务。先核实最近的事件进展，再围绕读者关心的变化写出主稿。",
     tags: [hotTopicsTag],
     sources: [
       hotListApi("微博热搜", "主榜", {
@@ -72,7 +74,7 @@ export const TRENDING_SOURCE_PACKS: readonly SourcePackDefinition[] = [
         "公众号 24h 热文",
         [hotTopicsTag, "主榜"],
         2,
-        "https://tophub.today/n/WnBe01o371",
+        "https://top.goodssoft.com/",
         String.raw`/^https:\/\/mp\.weixin\.qq\.com\/s(?:[/?]|$)/`,
       ),
       hotListApi("抖音热搜词", "辅榜", {

@@ -26,6 +26,7 @@ export const driverMessages = defineMessages(
     "drv.editor.unexpectedDraft": "编辑页打开了已有草稿，已停止同步以保护该草稿。",
     "drv.editor.recoveryExhausted":
       "编辑页多次跳转或刷新，同步已停止。请确认公众号编辑页可以正常打开后重试。",
+    "drv.editor.coverUnconfirmed": "无法确认独立封面已选入公众号封面栏，已停止本次保存。",
     "drv.editor.imageUploadUnconfirmed":
       "图片尚未完成转存到微信公众号，草稿保存已暂停。请检查正文图片后重试。",
     "drv.editor.saveNotReady": "正文或草稿保存按钮尚未就绪，请检查编辑页后重试。",
@@ -33,6 +34,8 @@ export const driverMessages = defineMessages(
     "drv.editor.saveUnconfirmed":
       "无法确认微信公众号是否已保存草稿。为避免重复创建，请先在公众号草稿箱核对。",
     "drv.editor.saveVerified": "已确认草稿保存到{platform}草稿箱",
+    "drv.editor.saveVerifiedInList":
+      "已在{platform}草稿箱找到这份草稿，正文和封面请在原草稿中复核。",
     "drv.editor.filled": "已将内容填入{platform}编辑器",
 
     // Zhihu
@@ -242,6 +245,8 @@ export const driverMessages = defineMessages(
       "The editor opened an existing draft. Sync stopped to protect it.",
     "drv.editor.recoveryExhausted":
       "The editor repeatedly navigated or reloaded. Check that the editor opens normally before retrying.",
+    "drv.editor.coverUnconfirmed":
+      "The separate WeChat cover could not be confirmed. The draft was not saved.",
     "drv.editor.imageUploadUnconfirmed":
       "WeChat has not finished importing the images. Check the article images before retrying.",
     "drv.editor.saveNotReady":
@@ -250,6 +255,8 @@ export const driverMessages = defineMessages(
     "drv.editor.saveUnconfirmed":
       "We could not confirm whether WeChat saved the draft. Check the WeChat draft box to avoid creating a duplicate.",
     "drv.editor.saveVerified": "Verified that the draft was saved to the {platform} draft box",
+    "drv.editor.saveVerifiedInList":
+      "Found the draft in {platform}. Review the body and cover in the existing draft.",
     "drv.editor.filled": "Filled the {platform} editor",
 
     "drv.zhihu.name": "Zhihu",

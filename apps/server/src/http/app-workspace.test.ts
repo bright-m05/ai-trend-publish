@@ -162,7 +162,7 @@ test("Weixin content plans preserve channel-owned publication configuration", as
     name: "Chat",
     enabled: true,
     settings: { baseUrl: "https://api.example.com/v1", model: "test" },
-    credentials: { apiKey: "test-key" },
+    credentials: { apiKey: "test-bridge-key-only-for-fixture-0" },
   });
   const app = createHttpApp(deps);
   const base = {
@@ -251,4 +251,62 @@ test("request ids are returned for correlation", async () => {
     headers: { ...auth, "X-Request-Id": "trace-xyz" },
   });
   assertEquals(response.headers.get("X-Request-Id"), "trace-xyz");
+});
+
+test("hot topics import creates a reusable plan and manual task with the local chat connection", async () => {
+  const deps = buildTestDeps();
+  const app = createHttpApp(deps);
+  const runtime = await deps.getRuntime();
+  const apply = () =>
+    app.request("/api/sources/packs/apply", {
+      method: "POST",
+      headers: { ...auth, "Content-Type": "application/json" },
+      body: JSON.stringify({ packId: "cn-cross-platform-hotlists" }),
+    });
+
+  const withoutModel = await apply();
+  assertEquals(withoutModel.status, 400);
+  assertEquals((await runtime.workspace.list("source")).length, 0);
+  await runtime.connectionManager.save({
+    id: "local-model",
+    name: "本地对话",
+    connectorId: "local-ai-chat",
+    enabled: true,
+    settings: { baseUrl: "http://127.0.0.1:18081/v1" },
+    credentials: { apiKey: "test-bridge-key-only-for-fixture-0" },
+  });
+  await runtime.connectionManager.save({
+    id: "local-image",
+    name: "本地生图",
+    connectorId: "local-ai-image",
+    enabled: true,
+    settings: { baseUrl: "http://127.0.0.1:18081/v1" },
+    credentials: { apiKey: "test-bridge-key-only-for-fixture-0" },
+  });
+  const initial = await apply();
+  assertEquals(initial.status, 201);
+  const first = await initial.json();
+  assertEquals(first.created.length, 10);
+  assertEquals(first.contentPlan.sourceIds.length, 10);
+  assertEquals(first.contentPlan.identityId, first.identity.id);
+  assertEquals(first.contentPlan.connections.chat, "local-model");
+  assertEquals(first.contentPlan.connections.image, "local-image");
+  assertEquals(first.contentPlan.contentSettings, {
+    targetLength: 1200,
+    minBodyImages: 1,
+    maxBodyImages: 4,
+    separateCover: true,
+  });
+  assertEquals(first.contentPlan.publishing.destinations, []);
+  assertEquals(first.automation.trigger, { type: "manual" });
+  assertEquals(first.automation.contentPlanId, first.contentPlan.id);
+
+  const retried = await apply();
+  assertEquals(retried.status, 201);
+  const second = await retried.json();
+  assertEquals(second.created, []);
+  assertEquals(second.skipped, 10);
+  assertEquals(second.automation.id, first.automation.id);
+  assertEquals((await runtime.workspace.list("automation")).length, 1);
+  assertEquals((await runtime.workspace.list("content-plan")).length, 1);
 });

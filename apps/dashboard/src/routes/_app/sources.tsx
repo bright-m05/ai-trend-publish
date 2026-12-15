@@ -1540,9 +1540,16 @@ function SourcePacksDialog({
     onSuccess: (res) => {
       void qc.invalidateQueries({ queryKey: sourcesKey() });
       void qc.invalidateQueries({ queryKey: ["workspace"] });
+      if (res.automation) {
+        for (const key of ["identities", "content-plans", "automations"]) {
+          void qc.invalidateQueries({ queryKey: [key] });
+        }
+      }
       notifications.success(
         `已导入「${res.packName}」`,
-        `新增 ${res.created.length} 个数据源${res.skipped ? `（跳过 ${res.skipped} 个同名源）` : ""}。`,
+        res.automation
+          ? `已配置 ${res.created.length + res.skipped} 个数据源、内容身份、内容方案和「${res.automation.name}」任务。`
+          : `新增 ${res.created.length} 个数据源${res.skipped ? `（跳过 ${res.skipped} 个同名源）` : ""}。`,
       );
       onOpenChange(false);
     },

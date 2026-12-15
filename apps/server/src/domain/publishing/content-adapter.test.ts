@@ -87,7 +87,7 @@ function samplePackage(): ContentPackage {
   };
 }
 
-test("adapts content to WritingStyle while preserving frozen evidence citations", async () => {
+test("adapts content to WritingStyle while preserving frozen evidence and media", async () => {
   const model: ChatClient = {
     async complete() {
       return {
@@ -108,8 +108,15 @@ test("adapts content to WritingStyle while preserving frozen evidence citations"
     },
   };
 
+  const contentPackage = samplePackage();
+  contentPackage.document.coverAssetId = "cover-1";
+  contentPackage.document.root.children.push({
+    id: "illustration-section",
+    type: "paragraph",
+    children: [{ id: "illustration", type: "asset", assetId: "body-1", alt: "示意图" }],
+  });
   const result = await adaptContentForWritingStyle({
-    contentPackage: samplePackage(),
+    contentPackage,
     writingStyle: style,
     model,
     signal: new AbortController().signal,
@@ -122,6 +129,8 @@ test("adapts content to WritingStyle while preserving frozen evidence citations"
   expect(result.source.title).toBe("构建快了 40%！新管线实测看点");
   expect(result.document.title).toBe("构建快了 40%！新管线实测看点");
   expect(JSON.stringify(result.document)).toContain('"evidenceId":"e-1"');
+  expect(result.document.coverAssetId).toBe("cover-1");
+  expect(JSON.stringify(result.document.root)).toContain('"assetId":"body-1"');
 });
 
 test("injects writing style samples as few-shot voice anchors", async () => {

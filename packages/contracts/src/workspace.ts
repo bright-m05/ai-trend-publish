@@ -301,6 +301,20 @@ export type ContentStrategyId = ValueOf<typeof ContentStrategyId>;
 
 export const DefaultContentStrategyId = ContentStrategyId.DailyBrief;
 
+export interface ArticleContentSettings {
+  targetLength: number;
+  minBodyImages: number;
+  maxBodyImages: number;
+  separateCover: boolean;
+}
+
+export const DEFAULT_ARTICLE_CONTENT_SETTINGS = {
+  targetLength: 1200,
+  minBodyImages: 1,
+  maxBodyImages: 4,
+  separateCover: true,
+} as const satisfies ArticleContentSettings;
+
 export interface ContentPlan extends WorkspaceEntity {
   name: string;
   enabled: boolean;
@@ -309,6 +323,7 @@ export interface ContentPlan extends WorkspaceEntity {
   sourceIds: string[];
   sourceTags: string[];
   emptySignalPolicy?: EmptySignalPolicy;
+  contentSettings?: ArticleContentSettings | null;
   connections: Record<string, string>;
   agent?: {
     modelConnectionId: string;

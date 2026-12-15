@@ -18,6 +18,7 @@ export interface EditorContent {
   markdown: string;
   plain: string;
   files: SerializedFileAsset[];
+  cover?: SerializedFileAsset;
 }
 
 export interface NavigatingEditorOptions {
@@ -36,7 +37,8 @@ type EditorCommand =
   | { phase: "probe"; guard: PageGuard }
   | { phase: "fill"; guard: PageGuard; content: EditorContent }
   | { phase: "check" | "save"; guard: PageGuard; title: string }
-  | { phase: "verify"; guard: PageGuard; title: string; html: string };
+  | { phase: "cover"; guard: PageGuard; cover: SerializedFileAsset }
+  | { phase: "verify"; guard: PageGuard; title: string; html: string; coverExpected?: boolean };
 
 type PageResult =
   | { status: "complete"; url: string }
@@ -162,6 +164,9 @@ export async function runEditorPage(
         body?: HTMLElement;
         expectedChunks?: string[];
         imageCount?: number;
+        coverExpected?: boolean;
+        coverOriginal?: string;
+        coverStep?: "open" | "library" | "upload" | "select" | "crop" | "confirm" | "finish";
       };
     };
     const loginVisible = () => {
@@ -177,6 +182,141 @@ export async function runEditorPage(
       pageState.trendPublishEditor?.key !== guard.documentKey
     ) {
       return { status: "changed" };
+    }
+    const coverRoot = () =>
+      document.querySelector<HTMLElement>(
+        "#js_cover_area, #js_appmsg_cover, #js_cover, .js_appmsg_cover, .js_cover_area, .cover-setting, .appmsg_cover_area, [data-field='cover']",
+      );
+    const nativeCoverUrl = () => {
+      const root = coverRoot();
+      if (!root) return;
+      const previews = [
+        root,
+        ...root.querySelectorAll<HTMLElement>(
+          "img, .js_cover_preview, .appmsg_thumb, [data-src], [data-cover-url]",
+        ),
+      ];
+      const imageHost = new RegExp(guard.imageHostPattern, "i");
+      for (const preview of previews) {
+        const values = [
+          preview.getAttribute("data-cover-url"),
+          preview.getAttribute("data-src"),
+          preview.getAttribute("src"),
+          preview.style.backgroundImage.match(/url\(["']?(.*?)["']?\)/u)?.[1],
+        ];
+        const url = values.find((source) => {
+          const candidate = source && URL.parse(source, location.href);
+          return candidate && candidate.protocol === "https:" && imageHost.test(candidate.hostname);
+        });
+        if (url) return url;
+      }
+    };
+    const exactButton = (scope: ParentNode, label: RegExp) =>
+      [
+        ...scope.querySelectorAll<HTMLElement>(
+          "button, a, [role='button'], [role='menuitem'], li, label",
+        ),
+      ].find((item) => enabled(item) && label.test(item.textContent?.trim() ?? ""));
+    const visibleCoverDialog = () =>
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          "[role='dialog'], .weui-desktop-dialog, .weui-dialog, .dialog",
+        ),
+      ]
+        .reverse()
+        .find(
+          (item) =>
+            item.getClientRects().length &&
+            !item.closest("[hidden], [aria-hidden='true']") &&
+            /封面|裁剪|图片库|选择图片|上传图片/.test(item.textContent ?? ""),
+        );
+    const fillFile = (field: HTMLInputElement, file: SerializedFileAsset) => {
+      const bytes = Uint8Array.from(atob(file.base64), (char) => char.charCodeAt(0));
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([bytes], file.filename, { type: file.mimeType }));
+      field.files = transfer.files;
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    if (command.phase === "cover") {
+      const state = pageState.trendPublishEditor!;
+      const root = coverRoot();
+      if (!root) return { status: "waiting" };
+      const preview = nativeCoverUrl();
+      if (state.coverStep && preview && preview !== state.coverOriginal && !visibleCoverDialog()) {
+        state.coverExpected = true;
+        return { status: "ready" };
+      }
+      const dialog = visibleCoverDialog();
+      const exactInput = (scope: ParentNode) => {
+        const fields = scope.querySelectorAll<HTMLInputElement>(
+          'input[type="file"]:not([disabled])',
+        );
+        return fields.length === 1 ? fields[0] : undefined;
+      };
+      const input = exactInput(dialog ?? root);
+      if (
+        (!state.coverStep || state.coverStep === "open" || state.coverStep === "library") &&
+        input
+      ) {
+        state.coverOriginal = preview ?? undefined;
+        state.coverStep = dialog ? "select" : "upload";
+        fillFile(input, command.cover);
+        return { status: "waiting" };
+      }
+      if (!state.coverStep) {
+        const open = exactButton(
+          root,
+          /^(选择封面|添加封面|从图片库选择|从图片库中选择|从素材库选择)$/u,
+        );
+        if (open) {
+          state.coverOriginal = preview ?? undefined;
+          state.coverStep = "open";
+          open.click();
+        }
+        return { status: "waiting" };
+      }
+      if (state.coverStep === "open") {
+        const pick = exactButton(root, /^(从图片库选择|从图片库中选择|从素材库选择)$/u);
+        if (pick && !dialog) {
+          state.coverStep = "library";
+          pick.click();
+        }
+        return { status: "waiting" };
+      }
+      if (!dialog || state.coverStep === "library" || state.coverStep === "finish")
+        return { status: "waiting" };
+      if (state.coverStep === "select") {
+        // Gallery mode: select only the newly uploaded file by its exact filename.
+        const imageItems = [
+          ...dialog.querySelectorAll<HTMLElement>("[title], [data-filename], img[alt]"),
+        ].filter((el) =>
+          ["title", "data-filename", "alt"].some(
+            (key) => el.getAttribute(key) === command.cover.filename,
+          ),
+        );
+        const matches = new Set(
+          imageItems.map(
+            (el) => el.closest<HTMLElement>("button,[role='button'],[role='option'],label") ?? el,
+          ),
+        );
+        if (matches.size === 1) {
+          const item = [...matches][0]!;
+          if (enabled(item)) {
+            state.coverStep = "crop";
+            item.click();
+          }
+        }
+        return { status: "waiting" };
+      }
+      const confirming = exactButton(
+        dialog,
+        state.coverStep === "confirm" ? /^(确定|完成)$/u : /^(下一步|确定|完成)$/u,
+      );
+      if (confirming && /封面|裁剪/.test(dialog.textContent ?? "")) {
+        state.coverStep = confirming.textContent?.trim() === "下一步" ? "confirm" : "finish";
+        confirming.click();
+      }
+      return { status: "waiting" };
     }
     const title = find<HTMLElement>(options.titleSelectors);
     const body =
@@ -253,7 +393,8 @@ export async function runEditorPage(
         status:
           normalize(titleValue) === normalize(command.title) &&
           textMatches(expectedChunks) &&
-          imagesReady(expectedBody.querySelectorAll("img").length)
+          imagesReady(expectedBody.querySelectorAll("img").length) &&
+          (!command.coverExpected || Boolean(nativeCoverUrl()))
             ? "ready"
             : "waiting",
       };
@@ -277,6 +418,7 @@ export async function runEditorPage(
       return { status: "changed" };
     }
     if (!imagesReady(state.imageCount ?? 0)) return { status: "images" };
+    if (state.coverExpected && !nativeCoverUrl()) return { status: "waiting" };
     const button = draftButton(true);
     const expectedChunks = state.expectedChunks ?? [];
     if (

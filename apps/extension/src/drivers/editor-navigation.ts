@@ -1,3 +1,4 @@
+import { lookupWeixinDraft } from "./weixin-draft-list.ts";
 import type { ExtensionPlatformSession } from "@trendpublish/contracts";
 import { t } from "../i18n/index.ts";
 import {
@@ -33,8 +34,22 @@ export interface EditorSession {
 }
 
 type DraftCheckpoint =
-  | { accountKey: string; state: "pending"; updatedAt: number }
-  | { accountKey: string; state: "saved"; draftId: string; updatedAt: number };
+  | {
+      accountKey: string;
+      contentKey?: string;
+      state: "pending";
+      draftId?: string;
+      updatedAt: number;
+      coverExpected?: boolean;
+    }
+  | {
+      accountKey: string;
+      contentKey?: string;
+      state: "saved";
+      draftId: string;
+      updatedAt: number;
+      listOnly?: boolean;
+    };
 
 const editorTimeoutMs = 15_000;
 const saveTimeoutMs = 12_000;
@@ -134,31 +149,41 @@ export async function publishInNavigatingEditor(input: {
     return editorUrl;
   };
   const uncertain = () => new PlatformDriverError("API_ERROR", t("drv.editor.saveUnconfirmed"));
-  const savedResult = (draftId: string): DriverPublishResult => {
+  const savedResult = (draftId: string, listOnly = false): DriverPublishResult => {
     progress("drv.editor.done", 100);
     return {
       externalId: draftId,
       url: meta.draftBoxUrl,
       stage: "draft",
-      message: t("drv.editor.saveVerified", { platform: meta.name }),
+      message: t(listOnly ? "drv.editor.saveVerifiedInList" : "drv.editor.saveVerified", {
+        platform: meta.name,
+      }),
     };
   };
 
   let editorUrl = requireSession(initialSession);
-  const accountKey = Array.from(
-    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(accountId))),
-    (byte) => byte.toString(16).padStart(2, "0"),
-  ).join("");
-  const checkpoint = (await readCheckpoints(storageKey))[context.deliveryId];
+  const hash = async (key: string | undefined) =>
+    Array.from(
+      new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key))),
+      (byte) => byte.toString(16).padStart(2, "0"),
+    ).join("");
+  const accountKey = await hash(accountId);
+  const contentKey = await hash(
+    JSON.stringify([content.title, context.payload.html ?? context.payload.content]),
+  );
+  const allCheckpoints = await readCheckpoints(storageKey);
+  const checkpoint =
+    allCheckpoints[context.deliveryId] ??
+    Object.values(allCheckpoints).find(
+      (entry) => entry.accountKey === accountKey && entry.contentKey === contentKey,
+    );
   if (checkpoint) {
     if (checkpoint.accountKey !== accountKey) {
       throw new PlatformDriverError("ACCOUNT_MISMATCH", t("drv.editor.sessionChanged"));
     }
     log("save-checkpoint", { state: checkpoint.state });
-    if (checkpoint.state === "saved") return savedResult(checkpoint.draftId);
-    throw uncertain();
+    if (checkpoint.state === "saved") return savedResult(checkpoint.draftId, checkpoint.listOnly);
   }
-
   const isEditor = (url: URL) =>
     url.origin === editorUrl.origin &&
     url.pathname === editorUrl.pathname &&
@@ -202,7 +227,97 @@ export async function publishInNavigatingEditor(input: {
     }
   };
 
+  const draftIdAt = (url: URL) => {
+    const id = url.searchParams.get(navigation.draftIdParam);
+    if (
+      url.origin === editorUrl.origin &&
+      url.pathname === editorUrl.pathname &&
+      url.searchParams.get("token") === editorUrl.searchParams.get("token") &&
+      id &&
+      /^[1-9][0-9]*$/.test(id)
+    )
+      return id;
+  };
+  const existingDraftUrl = (draftId: string) => {
+    const url = new URL(editorUrl);
+    url.searchParams.delete("isNew");
+    url.searchParams.set(navigation.draftIdParam, draftId);
+    return url.href;
+  };
+  const verifyDraftPage = async (tabId: number, url: URL, coverExpected = false) => {
+    try {
+      const { result } = await inject(
+        { tabId, frameIds: [0] },
+        {
+          phase: "verify",
+          guard: { ...navigation, url: url.href, documentKey: crypto.randomUUID() },
+          title: content.title,
+          html: content.html,
+          coverExpected,
+        },
+      );
+      if (result.status === "login") loginRedirect();
+      if (result.status === "ready") return true;
+    } catch (error) {
+      if (!isDocumentChanged(error)) throw error;
+      log("save-verification-navigation", { tabId });
+    }
+  };
+  const waitForExistingDraft = (tabId: number, draftId: string, coverExpected: boolean) =>
+    pollFor(saveTimeoutMs, async () => {
+      const tab = await readTab(tabId);
+      const url = tabUrl(tab);
+      if (!url || (tab.pendingUrl && tab.pendingUrl !== tab.url)) return;
+      if (isLogin(url)) loginRedirect();
+      if (tab.status === "complete" && draftIdAt(url) === draftId) {
+        return await verifyDraftPage(tabId, url, coverExpected);
+      }
+    });
+  const confirmSaved = async (tabId: number, draftId: string, listOnly = false) => {
+    const postSaveSession = await checkSession();
+    if (!postSaveSession.session.error) {
+      requireSession(postSaveSession);
+    } else {
+      log("post-save-session-check-skipped", { tabId, draftId });
+    }
+    await writeCheckpoint({
+      accountKey,
+      contentKey,
+      state: "saved",
+      draftId,
+      updatedAt: Date.now(),
+      listOnly,
+    });
+    log("save-verified", { tabId, draftId });
+    return savedResult(draftId, listOnly);
+  };
+  const closeEditor = async (tabId: number) => {
+    await retryTabMutation(() => chrome.tabs.remove(tabId)).catch((error) => {
+      if (!isTabClosed(error)) log("tab-close-failed", { tabId });
+    });
+  };
+
   progress("drv.editor.openEditor", 50);
+  const lookup = (attemptedAt: number) =>
+    lookupWeixinDraft(context.fetcher ?? fetch, editorUrl, content.title, attemptedAt);
+  if (checkpoint?.state === "pending") {
+    // Recovery remains read-only even for checkpoints written by earlier extension versions.
+    const found = await lookup(checkpoint.updatedAt);
+    const known =
+      checkpoint.draftId && /^[1-9]\d*$/.test(checkpoint.draftId) ? checkpoint.draftId : undefined;
+    const draftId = known ?? found?.id;
+    if (!draftId) throw uncertain();
+    const tabId = await openPlatformTab(existingDraftUrl(draftId));
+    try {
+      if (await waitForExistingDraft(tabId, draftId, checkpoint.coverExpected ?? false)) {
+        return await confirmSaved(tabId, draftId);
+      }
+      if (found?.recent && found.id === draftId) return await confirmSaved(tabId, draftId, true);
+      throw uncertain();
+    } finally {
+      await closeEditor(tabId);
+    }
+  }
   const tabId = await openPlatformTab(editorUrl.href);
   let saveAttempted = false;
   let keepTab = false;
@@ -271,6 +386,18 @@ export async function publishInNavigatingEditor(input: {
         const filled = await inject(target, { phase: "fill", guard, content });
         if (filled.result.status === "login") loginRedirect();
         if (filled.result.status !== "filled") throw new DocumentChangedError();
+        if (content.cover) {
+          const cover = content.cover;
+          const confirmedCover = await pollFor(30_000, async () => {
+            const { result } = await inject(target, { phase: "cover", guard, cover });
+            if (result.status === "login") loginRedirect();
+            if (result.status === "changed") throw new DocumentChangedError();
+            if (result.status === "ready") return true;
+          });
+          if (!confirmedCover) {
+            throw new PlatformDriverError("ASSET_ERROR", t("drv.editor.coverUnconfirmed"));
+          }
+        }
         if (!shouldSaveDraft) {
           keepTab = true;
           await retryTabMutation(() => chrome.tabs.update(tabId, { active: true })).catch(
@@ -310,7 +437,15 @@ export async function publishInNavigatingEditor(input: {
           throw new DocumentChangedError();
         // Arm the checkpoint before the click. A rejected injection may have run the click
         // and lost its response when the editor navigated.
-        await writeCheckpoint({ accountKey, state: "pending", updatedAt: Date.now() });
+        const attemptedAt = Date.now();
+        const coverExpected = Boolean(content.cover);
+        await writeCheckpoint({
+          accountKey,
+          contentKey,
+          state: "pending",
+          updatedAt: attemptedAt,
+          coverExpected,
+        });
         saveAttempted = true;
         log("save-dispatch", { tabId });
         progress("drv.editor.saveChecking", 88);
@@ -333,10 +468,24 @@ export async function publishInNavigatingEditor(input: {
           throw new DocumentChangedError();
         }
 
-        const draftId = await pollFor(saveTimeoutMs, async () => {
+        let observedDraftId: string | undefined;
+        const verifiedDraftId = await pollFor(saveTimeoutMs, async () => {
           const tab = await readTab(tabId);
           const url = tabUrl(tab);
-          if (!url || (tab.pendingUrl && tab.pendingUrl !== tab.url)) return;
+          if (!url) return;
+          const id = draftIdAt(url);
+          if (id && !observedDraftId) {
+            observedDraftId = id;
+            await writeCheckpoint({
+              accountKey,
+              contentKey,
+              state: "pending",
+              draftId: id,
+              updatedAt: attemptedAt,
+              coverExpected,
+            });
+          }
+          if (tab.pendingUrl && tab.pendingUrl !== tab.url) return;
           if (isLogin(url)) loginRedirect();
           if (
             tab.status === "complete" &&
@@ -347,39 +496,46 @@ export async function publishInNavigatingEditor(input: {
             if (!checked.session.error) requireSession(checked);
             return;
           }
-          const id = url.searchParams.get(navigation.draftIdParam);
-          if (tab.status !== "complete" || !isEditor(url) || !id || !/^[1-9][0-9]*$/.test(id))
-            return;
-          try {
-            const { result } = await inject(
-              { tabId, frameIds: [0] },
-              {
-                phase: "verify",
-                guard: { ...guard, url: url.href },
-                title: content.title,
-                html: content.html,
-              },
-            );
-            if (result.status === "login") loginRedirect();
-            if (result.status === "ready") return id;
-          } catch (error) {
-            if (!isDocumentChanged(error)) throw error;
-            log("save-verification-navigation", { tabId });
+          if (
+            tab.status === "complete" &&
+            id &&
+            id === observedDraftId &&
+            (await verifyDraftPage(tabId, url, coverExpected))
+          ) {
+            return id;
           }
+        }).catch((error) => {
+          if (error instanceof PlatformDriverError && error.code === "EDITOR_NOT_FOUND")
+            return undefined;
+          throw error;
         });
-        if (!draftId) {
-          requireSession(await checkSession());
+        if (verifiedDraftId) return await confirmSaved(tabId, verifiedDraftId);
+        editorUrl = requireSession(await checkSession());
+        const found = await lookup(attemptedAt);
+        const draftIdToVerify = observedDraftId ?? found?.id;
+        if (!draftIdToVerify) throw uncertain();
+
+        // Opening a confirmed ID only checks the saved draft. It never dispatches another save.
+        let verifyTabId = tabId;
+        try {
+          await retryTabMutation(() =>
+            chrome.tabs.update(tabId, { url: existingDraftUrl(draftIdToVerify) }),
+          );
+        } catch (error) {
+          if (!isTabClosed(error)) throw error;
+          verifyTabId = await openPlatformTab(existingDraftUrl(draftIdToVerify));
+        }
+        try {
+          if (await waitForExistingDraft(verifyTabId, draftIdToVerify, coverExpected)) {
+            return await confirmSaved(verifyTabId, draftIdToVerify);
+          }
+          if (found?.recent && found.id === draftIdToVerify) {
+            return await confirmSaved(verifyTabId, draftIdToVerify, true);
+          }
           throw uncertain();
+        } finally {
+          if (verifyTabId !== tabId) await closeEditor(verifyTabId);
         }
-        const postSaveSession = await checkSession();
-        if (!postSaveSession.session.error) {
-          requireSession(postSaveSession);
-        } else {
-          log("post-save-session-check-skipped", { tabId, draftId });
-        }
-        await writeCheckpoint({ accountKey, state: "saved", draftId, updatedAt: Date.now() });
-        log("save-verified", { tabId, draftId });
-        return savedResult(draftId);
       } catch (error) {
         if (saveAttempted) {
           log("save-unconfirmed", { tabId });
@@ -404,9 +560,7 @@ export async function publishInNavigatingEditor(input: {
   } finally {
     // Do not leave a background editor running when the vault restores the original cookies.
     if (!keepTab) {
-      await retryTabMutation(() => chrome.tabs.remove(tabId)).catch((error) => {
-        if (!isTabClosed(error)) log("tab-close-failed", { tabId });
-      });
+      await closeEditor(tabId);
     }
   }
 }

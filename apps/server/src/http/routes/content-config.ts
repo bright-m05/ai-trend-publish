@@ -2,6 +2,9 @@ import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import {
   applySourcePackSchema,
+  ContentStrategyId,
+  DEFAULT_ARTICLE_CONTENT_SETTINGS,
+  EmptySignalPolicy,
   importOpmlSchema,
   ingestWebhookPayloadSchema,
   objectIdParam,
@@ -19,14 +22,26 @@ import {
   type ConsumedSourceItem,
   type RunRecord,
   type Source,
+  type SourcePackDefinition,
 } from "@trendpublish/contracts";
 import { findSourcePack, parseOpmlFeeds, SOURCE_PACKS } from "#article/application";
+import {
+  CROSS_PLATFORM_HOTLIST_PACK_ID,
+  HOT_TOPIC_IDENTITY,
+  HOT_TOPIC_TASK_INSTRUCTIONS,
+} from "../../domain/article/application/hot-topic-editorial.ts";
+import { fingerprint } from "#runtime";
 import { findBuiltInWritingStyle, parseLayoutSelection } from "#publishing";
 import {
   createWorkspaceEntity,
+  reviseWorkspaceEntity,
   type ContentIdentity,
   type ContentPlan,
   type KnowledgeBase,
+  type WorkspaceDocumentKind,
+  type WorkspaceDocumentMap,
+  type WorkspaceRepository,
+  WorkspaceRevisionConflictError,
 } from "#workspace";
 import { factory, type AppVariables } from "../deps.ts";
 import { safeEqual } from "../middleware/auth.ts";
@@ -322,9 +337,12 @@ const applySourcePack = factory.createHandlers(
   zValidator("json", applySourcePackSchema, jsonValidator),
   async (c) => {
     const runtime = await c.var.deps.getRuntime();
-    const { packId } = c.req.valid("json");
+    const { packId, modelConnectionId } = c.req.valid("json");
     const pack = findSourcePack(packId);
     if (!pack) throw new HttpError(`行业来源包不存在：${packId}`, 404);
+    if (pack.id === CROSS_PLATFORM_HOTLIST_PACK_ID) {
+      return c.json(await installHotTopicsPack(runtime, pack, modelConnectionId), 201);
+    }
     const existing = await runtime.workspace.list(WorkspaceKind.Source);
     const existingNames = new Set(existing.map((item) => item.name.trim().toLowerCase()));
     const created: Source[] = [];
@@ -346,6 +364,149 @@ const applySourcePack = factory.createHandlers(
     return c.json({ created, skipped, packName: pack.name }, 201);
   },
 );
+
+async function getOrCreatePresetDocument<K extends WorkspaceDocumentKind>(
+  workspace: WorkspaceRepository,
+  kind: K,
+  doc: WorkspaceDocumentMap[K],
+): Promise<WorkspaceDocumentMap[K]> {
+  const existing = await workspace.get(kind, doc.id);
+  if (existing) return existing;
+  try {
+    return await workspace.save(kind, doc);
+  } catch (error) {
+    if (error instanceof WorkspaceRevisionConflictError) {
+      const concurrent = await workspace.get(kind, doc.id);
+      if (concurrent) return concurrent;
+    }
+    throw error;
+  }
+}
+
+async function installHotTopicsPack(
+  runtime: Awaited<ReturnType<AppVariables["deps"]["getRuntime"]>>,
+  pack: SourcePackDefinition,
+  modelConnectionId?: string,
+) {
+  const localModels = await runtime.connectionManager.listByCapability("chat");
+  const definitions = new Map(
+    runtime.connectionManager.definitions().map((item) => [item.id, item]),
+  );
+  const model = localModels.find(
+    (item) =>
+      item.enabled &&
+      (modelConnectionId ? item.id === modelConnectionId : item.connectorId === "local-ai-chat") &&
+      definitions.get(item.connectorId)?.capabilities.includes("tool-calling"),
+  );
+  if (!model) {
+    throw new HttpError("请先配置并启用支持工具调用的「本地对话」连接，再导入热点预设包。", 400);
+  }
+
+  const image = (await runtime.connectionManager.listByCapability("image")).find(
+    (connection) => connection.enabled && connection.connectorId === "local-ai-image",
+  );
+  if (!image)
+    throw new HttpError("请先启用「本地生图」，再导入包含内文图和封面的热点预设包。", 400);
+
+  const workspace = runtime.workspace;
+  const existingSources = await workspace.list(WorkspaceKind.Source);
+  const sources: Source[] = [];
+  const created: Source[] = [];
+  for (const draft of pack.sources) {
+    const source = existingSources.find(
+      (item) =>
+        item.enabled &&
+        item.name === draft.name &&
+        item.kind === draft.kind &&
+        pack.tags.every((tag) => item.tags.includes(tag)),
+    );
+    if (source) {
+      sources.push(source);
+      continue;
+    }
+    const installed = await getOrCreatePresetDocument(
+      workspace,
+      WorkspaceKind.Source,
+      createWorkspaceEntity({
+        id: `source-${pack.id}-${(await fingerprint(draft.name)).slice(0, 12)}`,
+        ...prepareSourceInput(draft),
+      }) as Source,
+    );
+    created.push(installed);
+    sources.push(installed);
+  }
+
+  const identity = await getOrCreatePresetDocument(
+    workspace,
+    WorkspaceKind.Identity,
+    createWorkspaceEntity({ id: `identity-${pack.id}`, ...HOT_TOPIC_IDENTITY }),
+  );
+  let contentPlan = await getOrCreatePresetDocument(
+    workspace,
+    WorkspaceKind.ContentPlan,
+    createWorkspaceEntity({
+      id: `plan-${pack.id}`,
+      name: pack.name,
+      enabled: true,
+      identityId: identity.id,
+      sourceIds: sources.map((source) => source.id),
+      sourceTags: [...pack.tags],
+      knowledgeBaseIds: [],
+      emptySignalPolicy: EmptySignalPolicy.Skip,
+      contentSettings: DEFAULT_ARTICLE_CONTENT_SETTINGS,
+      connections: { chat: model.id, image: image.id },
+      agent: {
+        modelConnectionId: model.id,
+        strategyId: ContentStrategyId.DailyBrief,
+        toolConnectionIds: [],
+        allowAdHocSearch: false,
+      },
+      publishing: { destinations: [] },
+    }),
+  );
+  if (contentPlan.contentSettings === undefined) {
+    try {
+      contentPlan = await workspace.save(
+        WorkspaceKind.ContentPlan,
+        reviseWorkspaceEntity(contentPlan, {
+          ...contentPlan,
+          contentSettings: DEFAULT_ARTICLE_CONTENT_SETTINGS,
+          connections: {
+            ...contentPlan.connections,
+            image: contentPlan.connections.image ?? image.id,
+          },
+        }),
+      );
+    } catch (error) {
+      if (!(error instanceof WorkspaceRevisionConflictError)) throw error;
+      const updated = await workspace.get(WorkspaceKind.ContentPlan, contentPlan.id);
+      if (!updated?.contentSettings) throw error;
+      contentPlan = updated;
+    }
+  }
+
+  const automation = await getOrCreatePresetDocument(
+    workspace,
+    WorkspaceKind.Automation,
+    createWorkspaceEntity({
+      id: `automation-${pack.id}`,
+      name: pack.name,
+      enabled: true,
+      contentPlanId: contentPlan.id,
+      trigger: { type: "manual" as const },
+      instructions: HOT_TOPIC_TASK_INSTRUCTIONS,
+      keywords: [],
+    }),
+  );
+  return {
+    created,
+    skipped: sources.length - created.length,
+    packName: pack.name,
+    identity,
+    contentPlan,
+    automation,
+  };
+}
 
 const importOpml = factory.createHandlers(
   zValidator("json", importOpmlSchema, jsonValidator),

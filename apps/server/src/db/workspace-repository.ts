@@ -494,6 +494,8 @@ export class DrizzleWorkspaceRepository implements WorkspaceRepository {
           sourceIds: value.sourceIds ?? [],
           sourceTags: value.sourceTags ?? [],
           emptySignalPolicy: value.emptySignalPolicy ?? "skip",
+          contentSettings:
+            value.contentSettings === undefined ? null : { value: value.contentSettings },
           connections: value.connections,
           agent: value.agent ?? null,
           publishing: value.publishing,

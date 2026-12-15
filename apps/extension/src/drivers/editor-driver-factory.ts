@@ -158,12 +158,28 @@ export function createEditorInjectDriver(spec: EditorPlatformSpec): PlatformDriv
           bodyNotFound: t("drv.editor.bodyNotFound"),
         },
       };
+      let cover: SerializedFileAsset | undefined;
+      if (spec.meta.id === ExtensionPlatformId.WeixinWeb) {
+        const asset = context.payload.assets.find((item) => item.role === "cover");
+        if (asset) {
+          const loaded = await context.loadAsset(asset.id);
+          if (!["image/png", "image/jpeg", "image/webp"].includes(loaded.mimeType)) {
+            throw new PlatformDriverError("ASSET_ERROR", t("drv.editor.coverUnconfirmed"));
+          }
+          cover = {
+            filename: loaded.filename,
+            mimeType: loaded.mimeType,
+            base64: bytesToBase64(loaded.bytes),
+          };
+        }
+      }
       const content: EditorContent = {
         title: context.payload.title.slice(0, spec.editor.maxTitleLength ?? 100),
         html: htmlBody,
         markdown: markdownBody,
         plain: plainBody,
         files,
+        ...(cover ? { cover } : {}),
       };
 
       if (spec.editor.navigation) {

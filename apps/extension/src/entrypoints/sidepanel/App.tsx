@@ -63,6 +63,7 @@ export function SidepanelApp() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [platformFilter, setPlatformFilter] = useState<PlatformFilter>("all");
   const [platformQuery, setPlatformQuery] = useState("");
+  const [selectedAccountIds, setSelectedAccountIds] = useState<Set<string>>(() => new Set());
 
   const slotsByPlatform = useMemo(() => {
     const map = new Map<string, ExtensionAccountSlot[]>();
@@ -107,6 +108,23 @@ export function SidepanelApp() {
       return true;
     });
   }, [platformFilter, platformQuery, state.runtime.platforms, slotsByPlatform]);
+
+  const selectedAccounts = state.runtime.accountSlots.filter(
+    (slot) => slot.status === "active" && selectedAccountIds.has(slot.slotId),
+  );
+  const toggleAccount = (slotId: string) => {
+    setSelectedAccountIds((current) => {
+      const next = new Set(current);
+      if (next.has(slotId)) next.delete(slotId);
+      else next.add(slotId);
+      return next;
+    });
+  };
+  const importSelectedAccounts = async () => {
+    if (await state.importSelectedAccounts(selectedAccounts.map((slot) => slot.slotId))) {
+      setSelectedAccountIds(new Set());
+    }
+  };
 
   const pendingCount = state.runtime.pendingDeliveries.length;
   const totalSlotsCount = state.runtime.accountSlots.length;
@@ -455,19 +473,34 @@ export function SidepanelApp() {
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <Button
-                  variant="primary"
+                  variant="secondary"
                   size="sm"
                   disabled={
                     state.busyAction === "scan-import" ||
                     state.busyAction === "check-all" ||
                     Boolean(state.runtime.activeLogin)
                   }
-                  onClick={() => void state.scanAndImportLoggedIn()}
+                  onClick={() => void state.scanAndImportLoggedIn(undefined, false)}
                 >
                   <Sparkles className="size-3.5" />
                   {state.busyAction === "scan-import"
                     ? t("sp.vault.scanning")
-                    : t("sp.vault.importAll")}
+                    : t("sp.vault.scanLocal")}
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={
+                    !isConfigured ||
+                    selectedAccounts.length === 0 ||
+                    Boolean(state.busyAction) ||
+                    Boolean(state.runtime.activeLogin)
+                  }
+                  onClick={() => void importSelectedAccounts()}
+                >
+                  {state.busyAction === "import-selected"
+                    ? t("sp.vault.importingSelected")
+                    : t("sp.vault.importSelected", { count: selectedAccounts.length })}
                 </Button>
                 <Button
                   variant="secondary"
@@ -531,6 +564,8 @@ export function SidepanelApp() {
                     platform={platform}
                     session={state.runtime.platforms[platform.id]}
                     slots={slotsByPlatform.get(platform.id) ?? []}
+                    selectedAccountIds={selectedAccountIds}
+                    onToggleAccount={toggleAccount}
                     busyAction={state.busyAction}
                     loginActive={Boolean(state.runtime.activeLogin)}
                     onCheck={() => void state.checkPlatforms(platform.id)}
@@ -651,6 +686,8 @@ function PlatformVaultCard({
   platform,
   session,
   slots,
+  selectedAccountIds,
+  onToggleAccount,
   busyAction,
   loginActive,
   onCheck,
@@ -664,6 +701,8 @@ function PlatformVaultCard({
   platform: PlatformMeta;
   session?: { loggedIn: boolean; username?: string; checkedAt?: string };
   slots: ExtensionAccountSlot[];
+  selectedAccountIds: ReadonlySet<string>;
+  onToggleAccount(slotId: string): void;
   busyAction: string | null;
   loginActive: boolean;
   onCheck(): void;
@@ -723,7 +762,14 @@ function PlatformVaultCard({
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <UserCheck className="size-3 shrink-0 text-[var(--muted-strong)]" />
+                    <input
+                      type="checkbox"
+                      aria-label={t("sp.slot.selectImport", { name: slot.label ?? slot.username })}
+                      checked={slot.status === "active" && selectedAccountIds.has(slot.slotId)}
+                      disabled={slot.status !== "active" || busyAction === "import-selected"}
+                      onChange={() => onToggleAccount(slot.slotId)}
+                      className="size-4 shrink-0"
+                    />
                     <span className="truncate text-[11px] font-medium text-[var(--ink)]">
                       {slot.label ?? slot.username}
                     </span>

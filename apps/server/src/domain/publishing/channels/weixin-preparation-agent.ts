@@ -12,6 +12,7 @@ import { type TaskContext } from "#runtime";
 import { objectStorageUri, type ObjectStorage } from "#storage";
 import { optionalText, requiredText } from "#shared/validation";
 import type { ChannelAccount, PublicationDestination } from "../domain.ts";
+import { prepareImageForDelivery, type ImageDeliverySpec } from "../image-delivery.ts";
 import { generateImageWithPolling } from "../image-asset.ts";
 import type { ResolvedPublicationLayout } from "../layout-policy.ts";
 import { createDefaultWeixinCoverAsset } from "./weixin-default-cover.ts";
@@ -432,6 +433,7 @@ export async function createWeixinGeneratedAsset(input: {
   fetcher: typeof fetch;
   objectStorage?: ObjectStorage;
   source: string;
+  deliverySpec?: ImageDeliverySpec;
 }): Promise<ContentAsset> {
   if (!input.image) throw new Error("发布器未配置可用的图片生成连接");
   const output = await generateImageWithPolling({
@@ -461,6 +463,17 @@ export async function createWeixinGeneratedAsset(input: {
     throw new Error("图片连接返回的素材没有 URL 或 Base64 内容");
   }
   if (!bytes.byteLength) throw new Error("图片连接返回了空素材");
+  const delivery = input.deliverySpec
+    ? await prepareImageForDelivery(
+        { bytes, mimeType, filename: "generated" },
+        input.deliverySpec,
+        input.signal,
+      )
+    : undefined;
+  if (delivery) {
+    bytes = delivery.asset.bytes;
+    mimeType = delivery.asset.mimeType;
+  }
   const checksum = await computeContentAssetChecksum(bytes);
   const sourceUri = input.objectStorage
     ? await storeGeneratedAsset(input.objectStorage, bytes, mimeType, checksum, input.source)
@@ -470,6 +483,7 @@ export async function createWeixinGeneratedAsset(input: {
     mediaType: ContentAssetMediaType.Image,
     source: { uri: sourceUri },
     mimeType,
+    ...(delivery ? { width: delivery.width, height: delivery.height } : {}),
     checksum,
     alt: input.alt,
     metadata: { generatedBy: input.source },
