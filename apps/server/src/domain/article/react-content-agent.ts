@@ -19,7 +19,7 @@ import type {
 import type { PreGatheredBriefing, ResearchTool } from "./extensions.ts";
 import type { TaskContext } from "#runtime";
 import { ArticleCompiler } from "./compiler.ts";
-import { stripEditorialNotes } from "./editorial-text.ts";
+import { articleCharacterCount, stripEditorialNotes } from "./editorial-text.ts";
 import { isBlockingDiagnostic } from "./domain.ts";
 import { EvidenceDiagnosticCode } from "./evidence.ts";
 import { requiredText, requiredTextArray } from "#shared/validation";
@@ -55,7 +55,7 @@ export class ContentReactAgent {
     const briefingFromMeta =
       (input.metadata?.preGatheredBriefing as unknown as PreGatheredBriefing | undefined) ??
       this.options.briefing;
-    return await new ReactAgent(this.options.model).run({
+    const draft = await new ReactAgent(this.options.model).run({
       system: this.systemPrompt(input),
       user: JSON.stringify({
         requestedTopic: input.requestedTopic,
@@ -79,36 +79,7 @@ export class ContentReactAgent {
         },
         parse: async (value) => {
           const result = parseMasterContent(value, input, materials, this.options);
-          const markdown = result.article.source.bodyMarkdown;
-          const cleaned = stripEditorialNotes(markdown);
-          if (markdown.trim() !== cleaned) {
-            throw new Error(
-              "正文包含封面构思、配图指令或编辑备注。删除内部段落，只提交读者可见的正文。",
-            );
-          }
-          const inspection = await new ArticleCompiler().inspect({
-            article: result.article,
-            evidence: result.brief.evidence,
-            materials: result.brief.materials,
-          });
-          const failures = inspection.diagnostics.filter(
-            (diagnostic) =>
-              isBlockingDiagnostic(diagnostic) ||
-              diagnostic.code === DiagnosticCode.EvidenceReferenceMissing ||
-              (result.brief.materials.length > 0 &&
-                diagnostic.code === EvidenceDiagnosticCode.CitationMissing),
-          );
-          if (failures.length) {
-            throw new Error(
-              failures
-                .map((diagnostic) =>
-                  diagnostic.code === EvidenceDiagnosticCode.CitationMissing
-                    ? "正文必须至少引用一条有效证据，请在对应陈述后添加 [来源](evidence://证据ID)"
-                    : diagnostic.message,
-                )
-                .join("；"),
-            );
-          }
+          await validateDraft(result);
           return result;
         },
       },
@@ -118,6 +89,72 @@ export class ContentReactAgent {
         finalizationTurns: (this.options.budget?.maxTurns ?? 24) >= 6 ? 3 : 1,
       },
     });
+    const target = input.metadata?.articleTargetLength;
+    const original = draft.master.narrativeMarkdown;
+    const length = articleCharacterCount(original);
+    if (
+      typeof target !== "number" ||
+      !Number.isInteger(target) ||
+      target <= 0 ||
+      Math.abs(length - target) <= target * 0.1 ||
+      new Set(draft.brief.evidence.map((item) => item.materialId)).size < 2
+    ) {
+      return draft;
+    }
+    return await task.run(
+      {
+        id: "agent/editorial-length-review",
+        version: "1",
+        input: { target, original, evidence: draft.brief.evidence },
+      },
+      async (signal) => {
+        try {
+          const output = await this.options.model.complete(
+            {
+              messages: [
+                {
+                  role: "system",
+                  content:
+                    "只返回修改后的完整 Markdown 正文。保留现有引用标记，不更改事实与结论。篇幅偏短时，以给出的证据补充具体变化、背景、影响或行动建议；篇幅偏长时删去重复。不得引入无来源的事实、套话或制作备注。资料不足时保留原文。",
+                },
+                {
+                  role: "user",
+                  content: JSON.stringify({
+                    target,
+                    currentLength: length,
+                    bodyMarkdown: original,
+                    evidence: draft.brief.evidence,
+                  }),
+                },
+              ],
+            },
+            { signal },
+          );
+          const bodyMarkdown = output.content.trim();
+          const revisedLength = articleCharacterCount(bodyMarkdown);
+          const citationLinks = original.match(/\]\(evidence:\/\/[^)]+\)/gu) ?? [];
+          if (
+            Math.abs(revisedLength - target) >= Math.abs(length - target) ||
+            citationLinks.some((citation) => !bodyMarkdown.includes(citation))
+          ) {
+            return draft;
+          }
+          const revised = {
+            ...draft,
+            master: { ...draft.master, narrativeMarkdown: bodyMarkdown },
+            article: {
+              ...draft.article,
+              source: { ...draft.article.source, bodyMarkdown },
+            },
+          };
+          await validateDraft(revised);
+          return revised;
+        } catch {
+          signal.throwIfAborted();
+          return draft;
+        }
+      },
+    );
   }
 
   private createTools(materials: MaterialSnapshot[]): AgentTool[] {
@@ -426,6 +463,36 @@ export class ContentReactAgent {
       ...(titleRangeLine ? [titleRangeLine] : []),
       `内容身份：${JSON.stringify(input.identity)}`,
     ].join("\n");
+  }
+}
+
+async function validateDraft(result: ContentReactAgentResult): Promise<void> {
+  const markdown = result.article.source.bodyMarkdown;
+  if (markdown.trim() !== stripEditorialNotes(markdown)) {
+    throw new Error("正文包含封面构思、配图指令或编辑备注。删除内部段落，只提交读者可见的正文。");
+  }
+  const inspection = await new ArticleCompiler().inspect({
+    article: result.article,
+    evidence: result.brief.evidence,
+    materials: result.brief.materials,
+  });
+  const failures = inspection.diagnostics.filter(
+    (diagnostic) =>
+      isBlockingDiagnostic(diagnostic) ||
+      diagnostic.code === DiagnosticCode.EvidenceReferenceMissing ||
+      (result.brief.materials.length > 0 &&
+        diagnostic.code === EvidenceDiagnosticCode.CitationMissing),
+  );
+  if (failures.length) {
+    throw new Error(
+      failures
+        .map((diagnostic) =>
+          diagnostic.code === EvidenceDiagnosticCode.CitationMissing
+            ? "正文必须至少引用一条有效证据，请在对应陈述后添加 [来源](evidence://证据ID)"
+            : diagnostic.message,
+        )
+        .join("；"),
+    );
   }
 }
 

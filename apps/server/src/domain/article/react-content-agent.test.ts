@@ -116,6 +116,71 @@ test("shared ReAct researches and submits channel-neutral MasterContent", async 
   expect(terminalSchema).not.toContain("assetRequests");
 });
 
+test("reviews an undersized draft during generation and preserves its citations", async () => {
+  const first = "工具调用提高适应性";
+  const second = "测试日志有助于定位失败";
+  const candidate = submission(first);
+  candidate.claims[0]!.evidenceIds.push("evidence-2");
+  candidate.evidence.push({
+    id: "evidence-2",
+    statement: second,
+    materialId: "material-2",
+    locator: { type: "text", excerpt: second },
+  });
+  candidate.bodyMarkdown += `\n\n${second}。[来源](evidence://evidence-2)`;
+  const revised = `${candidate.bodyMarkdown}\n\n${"展开经核实的背景和可核对的操作步骤。".repeat(10)}`;
+  const calls: string[] = [];
+  const agent = new ContentReactAgent({
+    model: {
+      async complete(input) {
+        if (!input.tools) {
+          const instructions = input.messages[0]?.content ?? "";
+          expect(instructions).toContain("保留现有引用标记");
+          calls.push("review");
+          return { content: revised };
+        }
+        calls.push("write");
+        return {
+          content: "",
+          toolCalls: [
+            { id: "submit", name: "submit_master_content", arguments: JSON.stringify(candidate) },
+          ],
+        };
+      },
+    },
+    modelConnectionId: "model-1",
+    strategyId: "daily-brief",
+    strategyInstructions: "核对出处",
+  });
+  const result = await agent.produce(
+    {
+      identity: {
+        id: "identity-1",
+        name: "作者",
+        positioning: "解释",
+        audience: "读者",
+        tone: "清晰",
+        revision: 1,
+      },
+      requestedAt: "2026-08-04T00:00:00.000Z",
+      metadata: { articleTargetLength: 200 },
+      materials: [first, second].map((content, index) => ({
+        id: `material-${index + 1}`,
+        mediaType: "webpage",
+        title: `资料 ${index + 1}`,
+        content,
+        retrievedAt: "2026-08-04T00:00:00.000Z",
+        contentHash: `hash-${index + 1}`,
+      })),
+    },
+    new TaskRunner(new MemoryTaskStore()).forJob("length-review"),
+  );
+  expect(calls).toEqual(["write", "review"]);
+  expect(result.master.narrativeMarkdown).toBe(revised);
+  expect(result.article.source.bodyMarkdown).toBe(revised);
+  expect(result.brief.evidence).toHaveLength(2);
+});
+
 test("evidence validation failure locates an exact quote and repairs only its position", async () => {
   let calls = 0;
   let receivedValidationError = false;

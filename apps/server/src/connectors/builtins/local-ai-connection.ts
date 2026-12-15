@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ConnectorCategory, defineConnector, type ConnectorCreateContext } from "../definition.ts";
 import { ConnectorError } from "../errors.ts";
-import type { CallContext, ImageClient, ImageInput } from "../types.ts";
+import type { CallContext, ImageClient, ImageInput, SourceSearchInput } from "../types.ts";
 import { openAICompatibleConnector } from "./openai-compatible.ts";
 import { assertPublicHttpUrl } from "../url-policy.ts";
 import { filterCandidatesByDomains, filterCandidatesByTimeRange } from "./source-parsers.ts";
@@ -169,7 +169,7 @@ export const localSearchConnector = defineConnector({
   create(context) {
     return {
       "source-search": {
-        async search(input, call = {}) {
+        async search(input: SourceSearchInput, call: CallContext = {}) {
           const limit = Math.min(input.limit ?? 8, 20);
           const includeDomains = input.includeDomains?.flatMap((domain) => {
             const value = domain.trim();

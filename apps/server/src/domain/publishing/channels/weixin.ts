@@ -30,6 +30,7 @@ import type {
   PublicationDestination,
 } from "../domain.ts";
 import { articleAssetUri, escapeHtmlAttribute } from "../rendering/article-html-renderer.ts";
+import { stripDocumentEditorialNotes, stripEditorialNotes } from "../../article/editorial-text.ts";
 import { resolvePublicationLayout } from "../layout-policy.ts";
 import {
   prepareWeixinHotTopicLayout,
@@ -107,6 +108,7 @@ export class WeixinChannelAdapter implements ChannelAdapter {
       outputMode: layout.outputMode,
       templateChecksum: layout.templateChecksum,
       prompt: layout.prompt,
+      editorialNotesVersion: 1,
       ...(layout.selection.templateId === WEIXIN_HOT_TOPIC_TEMPLATE_ID
         ? { mediaVersion: WEIXIN_HOT_TOPIC_MEDIA_VERSION }
         : {}),
@@ -125,7 +127,21 @@ export class WeixinChannelAdapter implements ChannelAdapter {
     }
     const model = context.model ?? this.options.model;
     if (!model) throw new Error("微信公众号渠道适配需要支持 Tool Calling 的生成模型");
-    const adapted = await this.adaptWithReact(contentPackage, destination, account, model, context);
+    const readablePackage = {
+      ...contentPackage,
+      source: {
+        ...contentPackage.source,
+        bodyMarkdown: stripEditorialNotes(contentPackage.source.bodyMarkdown),
+      },
+      document: stripDocumentEditorialNotes(contentPackage.document),
+    };
+    const adapted = await this.adaptWithReact(
+      readablePackage,
+      destination,
+      account,
+      model,
+      context,
+    );
     const { payload, render } = adapted;
     const assets = [
       ...structuredClone(contentPackage.assets),

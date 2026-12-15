@@ -97,6 +97,19 @@ test("hotspot WeChat preparation renders independent cover and content pictures 
             type: "paragraph" as const,
             children: [{ id: "article-text", type: "text" as const, text: "热点正文" }],
           },
+          { id: "notes-break", type: "thematic-break" as const },
+          {
+            id: "old-cover-note",
+            type: "paragraph" as const,
+            children: [
+              {
+                id: "old-cover-label",
+                type: "strong" as const,
+                children: [{ id: "label-text", type: "text" as const, text: "封面构思（编辑用）" }],
+              },
+              { id: "old-cover-instruction", type: "text" as const, text: " 独立制作封面。" },
+            ],
+          },
         ],
       },
     },
@@ -133,6 +146,7 @@ test("hotspot WeChat preparation renders independent cover and content pictures 
   );
   expect(calls).toEqual(["16:9", "4:3"]);
   expect(prepared.body.content).toMatch(/热点正文/);
+  expect(prepared.body.content).not.toMatch(/封面构思|独立制作封面/);
   expect(prepared.body.content.match(/<img\s/g)).toHaveLength(1);
   const coverId = prepared.metadata?.coverAssetId;
   expect(typeof coverId).toBe("string");
