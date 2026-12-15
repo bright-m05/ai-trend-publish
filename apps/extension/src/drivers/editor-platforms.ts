@@ -121,6 +121,7 @@ export const weixinWebDriver: PlatformDriver = createEditorInjectDriver({
       imageHostPattern: "^(?:mmbiz\\.(?:qpic|qlogo)|wx\\.qlogo)\\.cn$",
     },
     titleSelectors: [
+      ".title-editor__input .ProseMirror[contenteditable='true']",
       "#title[contenteditable='true']",
       "#title [contenteditable='true']",
       "input#title",
@@ -130,12 +131,13 @@ export const weixinWebDriver: PlatformDriver = createEditorInjectDriver({
       'textarea[placeholder*="请在这里输入标题"]',
     ],
     bodySelectors: [
-      "#js_editor .ProseMirror[contenteditable='true']",
+      "#js_editor .rich_media_content .ProseMirror[contenteditable='true']",
+      "#js_editor .ProseMirror[contenteditable='true']:not(.title-editor__input *)",
       ".js_pmEditorArea .ProseMirror[contenteditable='true']",
       ".js_pmEditorArea[contenteditable='true']",
       "#edui1_iframeholder [contenteditable='true']",
       "#ueditor_0 [contenteditable='true']",
-      ".ProseMirror[contenteditable='true']:not(#title, #title *, [data-placeholder*='标题'])",
+      ".ProseMirror[contenteditable='true']:not(#title, #title *, [data-placeholder*='标题'], .title-editor__input *)",
     ],
     draftButtonPattern: "^(保存为草稿|保存草稿)$",
     get notFoundHint() {

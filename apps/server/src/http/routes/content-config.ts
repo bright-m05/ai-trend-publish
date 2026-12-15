@@ -7,6 +7,7 @@ import {
   objectIdParam,
   probeSourceSchema,
   PublicationLayoutMode,
+  publicationLayoutTemplateChannel,
   RunKind,
   saveContentPlanSchema,
   saveIdentitySchema,
@@ -607,7 +608,7 @@ async function validateContentPlan(
       if (
         !template ||
         !template.enabled ||
-        template.channel !== account.channel ||
+        template.channel !== publicationLayoutTemplateChannel(account.channel) ||
         template.publicationType !== destination.publicationType ||
         !versionValid
       ) {

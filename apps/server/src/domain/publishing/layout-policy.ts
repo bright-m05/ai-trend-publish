@@ -1,5 +1,6 @@
 import {
   PublicationLayoutMode,
+  publicationLayoutTemplateChannel,
   type ChannelPublicationTemplate,
   type JsonObject,
   type PublicationLayoutSelection,
@@ -81,7 +82,7 @@ export async function resolvePublicationLayout(input: {
   const template = await input.options.getTemplate(layout.templateId);
   if (!template || !template.enabled) throw new Error("排版模板不存在或已停用");
   if (
-    template.channel !== input.destination.channel ||
+    template.channel !== publicationLayoutTemplateChannel(input.destination.channel) ||
     template.publicationType !== input.destination.publicationType
   ) {
     throw new Error("排版模板与发布目的地不兼容");

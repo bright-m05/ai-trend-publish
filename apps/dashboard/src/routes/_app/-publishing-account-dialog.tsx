@@ -38,6 +38,7 @@ import type {
   WorkspaceSnapshot,
   WritingStyleSelection,
 } from "#platform/api/types.ts";
+import { publicationLayoutTemplateChannel } from "@trendpublish/contracts";
 import { PublicationLayoutMode, WritingStyleMode } from "#platform/api/types.ts";
 
 export function AccountDialog({
@@ -806,7 +807,7 @@ function AccountPresentationDefaults({
         const templates = (workspace?.channelTemplates ?? []).filter(
           (template) =>
             template.enabled &&
-            template.channel === channel &&
+            template.channel === publicationLayoutTemplateChannel(channel) &&
             template.publicationType === profile.type &&
             template.templateKind === profile.layout?.templateKind,
         );

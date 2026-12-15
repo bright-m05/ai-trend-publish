@@ -8,6 +8,7 @@ import type {
   WritingStyle,
   WritingStyleSelection,
 } from "#platform/api/types.ts";
+import { publicationLayoutTemplateChannel } from "@trendpublish/contracts";
 import { PublicationLayoutMode, WritingStyleMode } from "#platform/api/types.ts";
 import { useNavigate } from "@tanstack/react-router";
 import { ExternalLink } from "lucide-react";
@@ -231,7 +232,7 @@ function DestinationPresentationEditor({
   const matchingTemplates = templates.filter(
     (template) =>
       template.enabled &&
-      template.channel === profile.channel &&
+      template.channel === publicationLayoutTemplateChannel(profile.channel) &&
       template.publicationType === profile.type &&
       template.templateKind === profile.layout?.templateKind,
   );

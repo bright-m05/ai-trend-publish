@@ -191,13 +191,15 @@ function AutomationDialog({
   const { data: workspace } = useWorkspaceSnapshot({ live: false });
   const [form, setForm] = useState<SaveAutomationPayload>(emptyAutomation());
   const [keywords, setKeywords] = useState("");
+  const defaultPlanId =
+    value === "new" ? (workspace?.contentPlans.find((plan) => plan.enabled)?.id ?? "") : "";
   useEffect(() => {
     if (!value) return;
-    const next = value === "new" ? emptyAutomation() : { ...value, revision: value.revision };
-    if (value === "new") next.contentPlanId = workspace?.contentPlans[0]?.id ?? "";
+    const next =
+      value === "new" ? { ...emptyAutomation(), contentPlanId: defaultPlanId } : { ...value };
     setForm(next);
     setKeywords(next.keywords.join("\n"));
-  }, [value, workspace]);
+  }, [value, defaultPlanId]);
 
   const plan = workspace?.contentPlans.find((item) => item.id === form.contentPlanId);
   const identity = workspace?.identities.find((item) => item.id === plan?.identityId);
@@ -285,6 +287,7 @@ function AutomationDialog({
           <h3 className="text-sm font-semibold">触发方式</h3>
           <FormField label="当前方式">
             <NativeSelect
+              aria-label="触发方式"
               value={form.trigger.type}
               onChange={(event) =>
                 setForm({ ...form, trigger: defaultTrigger(event.target.value) })

@@ -7,6 +7,7 @@ import {
   isDocumentChanged,
   isTabClosed,
   openPlatformTab,
+  retryTabMutation,
 } from "../lib/tab-injector.ts";
 import {
   runEditorPage,
@@ -214,7 +215,7 @@ export async function publishInNavigatingEditor(input: {
           const current = tabUrl(await readTab(tabId));
           if (current && isLogin(current)) loginRedirect();
           if (current?.origin === editorUrl.origin && !isEditor(current)) {
-            await chrome.tabs.update(tabId, { url: editorUrl.href });
+            await retryTabMutation(() => chrome.tabs.update(tabId, { url: editorUrl.href }));
           }
         }
         const ready = await pollFor(editorTimeoutMs, async () => {
@@ -272,7 +273,9 @@ export async function publishInNavigatingEditor(input: {
         if (filled.result.status !== "filled") throw new DocumentChangedError();
         if (!shouldSaveDraft) {
           keepTab = true;
-          await chrome.tabs.update(tabId, { active: true }).catch(() => undefined);
+          await retryTabMutation(() => chrome.tabs.update(tabId, { active: true })).catch(
+            () => undefined,
+          );
           return {
             externalId: `${meta.id}-${context.deliveryId.slice(-10)}`,
             url: meta.draftBoxUrl,
@@ -401,7 +404,7 @@ export async function publishInNavigatingEditor(input: {
   } finally {
     // Do not leave a background editor running when the vault restores the original cookies.
     if (!keepTab) {
-      await chrome.tabs.remove(tabId).catch((error) => {
+      await retryTabMutation(() => chrome.tabs.remove(tabId)).catch((error) => {
         if (!isTabClosed(error)) log("tab-close-failed", { tabId });
       });
     }

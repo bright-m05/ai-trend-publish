@@ -1,4 +1,4 @@
-import type { ExtensionPlatformSession } from "@trendpublish/contracts";
+import { ExtensionPlatformId, type ExtensionPlatformSession } from "@trendpublish/contracts";
 import {
   publishInNavigatingEditor,
   type EditorSession,
@@ -121,7 +121,21 @@ export function createEditorInjectDriver(spec: EditorPlatformSpec): PlatformDriv
         return out;
       };
 
-      const htmlBody = resolveAssetUrls(context.payload.html ?? context.payload.content);
+      let htmlBody = resolveAssetUrls(context.payload.html ?? context.payload.content);
+      if (spec.meta.id === ExtensionPlatformId.WeixinWeb) {
+        for (const asset of context.payload.assets) {
+          const uri = `asset://${encodeURIComponent(asset.id)}`;
+          if (!htmlBody.includes(uri)) continue;
+          const loaded = await context.loadAsset(asset.id);
+          if (!["image/png", "image/jpeg", "image/gif", "image/webp"].includes(loaded.mimeType)) {
+            throw new PlatformDriverError("ASSET_ERROR", t("drv.editor.imageUploadUnconfirmed"));
+          }
+          htmlBody = htmlBody.replaceAll(
+            uri,
+            `data:${loaded.mimeType};base64,${bytesToBase64(loaded.bytes)}`,
+          );
+        }
+      }
       const markdownBody = resolveAssetUrls(context.payload.markdown ?? context.payload.content);
       const tagsSuffix = (context.payload.tags ?? [])
         .slice(0, 6)

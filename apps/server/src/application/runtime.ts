@@ -71,6 +71,8 @@ import {
   createWeixinTemplateChatbotProfile,
 } from "#chatbot";
 
+import { ensureBuiltInPublicationTemplates } from "./built-in-publication-templates.ts";
+
 export interface ApplicationRuntime {
   workspace: WorkspaceRepository;
   jobs: JobStore;
@@ -113,6 +115,7 @@ export async function createLocalApplicationRuntime(
     consumedSources,
     sourceSignals,
   } = database;
+  await ensureBuiltInPublicationTemplates(workspace);
   const registry = createBuiltInConnectorRegistry();
   const events = new RuntimeEventHub();
   const runs = new RunManager(runStore, storedJobs, events);
@@ -137,18 +140,17 @@ export async function createLocalApplicationRuntime(
     events,
   );
   const assetLoader = new FetchPublicationAssetLoader({ objects });
+  const weixinArticlePreparation = new WeixinChannelAdapter({
+    resolveClient: (connectionId) => connectors.get(connectionId, WeixinCapability),
+    assetLoader,
+    objectStorage: objects,
+    resolveTemplate: (id) => workspace.get(WorkspaceKind.ChannelTemplate, id),
+  });
   const channels = new ChannelRegistry([
     {
       definition: WEIXIN_CHANNEL_DEFINITION,
       profiles: [WEIXIN_ARTICLE_PROFILE],
-      adapters: [
-        new WeixinChannelAdapter({
-          resolveClient: (connectionId) => connectors.get(connectionId, WeixinCapability),
-          assetLoader,
-          objectStorage: objects,
-          resolveTemplate: (id) => workspace.get(WorkspaceKind.ChannelTemplate, id),
-        }),
-      ],
+      adapters: [weixinArticlePreparation],
     },
     ...createCoreChannelRegistrations({
       resolveWebhookClient: (connectionId) =>
@@ -188,6 +190,7 @@ export async function createLocalApplicationRuntime(
       assetLoader,
     }),
     ...createExtensionChannelRegistrations({
+      weixinArticlePreparation,
       resolveClient: (connectionId) => connectors.get(connectionId, ExtensionPublishCapability),
       dispatcher: {
         async resolveExecutorConnectionId(account) {
@@ -205,6 +208,7 @@ export async function createLocalApplicationRuntime(
         },
         async enqueue(input) {
           const delivery = await executors.enqueueDelivery(input);
+          if (delivery.status !== "pending") return delivery;
           events.publish({
             type: "delivery.queued",
             jobId: input.jobId,

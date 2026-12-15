@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import sharp from "sharp";
 import { expect, test } from "vitest";
-import { WorkspaceKind } from "@trendpublish/contracts";
+import { ChannelId, ExtensionDeliveryStatus, WorkspaceKind } from "@trendpublish/contracts";
 import {
   computeContentAssetChecksum,
   computeContentPackageChecksum,
@@ -25,6 +25,7 @@ import { PublicationRunner } from "../publication-runner.ts";
 import { PublishingApplication } from "../publishing-application.ts";
 import { FetchPublicationAssetLoader, WeixinChannelAdapter } from "./weixin.ts";
 import { WeixinArticlePreparationAgent } from "./weixin-preparation-agent.ts";
+import { createExtensionChannelRegistrations } from "./extension-channels.ts";
 import { WEIXIN_LAYOUT_SPEC_EXAMPLE } from "./weixin-layout/index.ts";
 import { MemoryObjectStorage, parseObjectStorageUri } from "#storage";
 import { WEIXIN_ARTICLE_PROFILE, WEIXIN_CHANNEL_DEFINITION } from "./weixin-profile.ts";
@@ -90,6 +91,66 @@ test("weixin adapter checkpoints uploads and draft creation independently", asyn
   expect(calls.cover).toBe(1);
   expect(calls.content).toBe(1);
   expect(calls.draft).toBe(1);
+});
+
+test("weixin web reuses styled article preparation and sends its HTML to the extension", async () => {
+  const calls = { cover: 0, content: 0, draft: 0 };
+  const weixin = adapterWithClient(client(calls));
+  const registration = createExtensionChannelRegistrations({
+    weixinArticlePreparation: weixin,
+    resolveClient: async () => ({
+      platform: ChannelId.WeixinWeb,
+      settings: {
+        draftOnly: true,
+        defaultTags: "",
+        targetUsername: "",
+        targetPlatformUserId: "",
+        targetAccountSlotId: "",
+      },
+    }),
+    dispatcher: {
+      resolveExecutorConnectionId: async () => "extension",
+      async enqueue(input) {
+        expect(input.payload.html).toMatch(/font-size:s*18px/);
+        expect(input.payload.content).toBe(input.prepared.body.content);
+        return { id: "delivery", status: ExtensionDeliveryStatus.Pending };
+      },
+    },
+  }).find(({ definition }) => definition.id === ChannelId.WeixinWeb)!;
+  const adapter = registration.adapters[0]!;
+  const destination = { ...publicationDestination(), channel: ChannelId.WeixinWeb };
+  const account = { ...channelAccount(), channel: ChannelId.WeixinWeb };
+  const model = channelModel();
+  const task = new TaskRunner(new MemoryTaskStore()).forJob("weixin-web-layout");
+  const input = await adapter.prepare(contentPackage(), destination, account, {
+    task,
+    now: fixedNow,
+    model: {
+      async complete(request) {
+        const result = await model.complete(request);
+        return {
+          ...result,
+          toolCalls: result.toolCalls?.map((call) => {
+            if (call.name !== "checkpoint_weixin_html") return call;
+            const args = JSON.parse(call.arguments);
+            args.contentHtml = args.contentHtml.replace("<p>", '<p style="font-size:18px">');
+            return { ...call, arguments: JSON.stringify(args) };
+          }),
+        };
+      },
+    },
+  });
+  expect(registration.profiles[0]?.definition.layout).toEqual(
+    WEIXIN_ARTICLE_PROFILE.definition.layout,
+  );
+  expect(input.variant?.channel).toBe(ChannelId.WeixinWeb);
+  const receipt = await adapter.publish(preparedPublication(input), account, {
+    task,
+    idempotencyKey: "weixin-web",
+    now: fixedNow,
+  });
+  expect(receipt.status).toBe("pending_executor");
+  expect(calls).toEqual({ cover: 0, content: 0, draft: 0 });
 });
 
 test.each(["direct", "relay"] as const)(

@@ -5,10 +5,12 @@ import {
   ChannelId,
   ChannelSupportTier,
   ChannelTransport,
+  ExtensionDeliveryStatus,
   PublicationTargetStatus,
   type ChannelDefinition,
   type ExtensionDeliveryAsset,
   type ExtensionDeliveryPayload,
+  type ExtensionDeliveryRecord,
 } from "@trendpublish/contracts";
 import type { ChannelAdapter } from "../adapter.ts";
 import type {
@@ -28,6 +30,10 @@ import {
   renderPackagePlainText,
 } from "./standard-channel.ts";
 
+import { WEIXIN_ARTICLE_PROFILE } from "./weixin-profile.ts";
+
+type WeixinArticlePreparation = Pick<ChannelAdapter, "prepare" | "prepareFingerprint">;
+
 export interface ExtensionDeliveryDispatcher {
   resolveExecutorConnectionId(account: ChannelAccount): Promise<string>;
   enqueue(input: {
@@ -43,7 +49,7 @@ export interface ExtensionDeliveryDispatcher {
     payload: ExtensionDeliveryPayload;
     prepared: PreparedPublication;
     now: Date;
-  }): Promise<{ id: string }>;
+  }): Promise<Pick<ExtensionDeliveryRecord, "id" | "status" | "receipt" | "error">>;
 }
 
 const BROWSER_EXTENSION_TOOL = {
@@ -291,7 +297,8 @@ const EXTENSION_CHANNEL_SPECS: readonly ExtensionChannelSpec[] = [
 
 export class ExtensionChannelAdapter implements ChannelAdapter {
   readonly id: string;
-  readonly version = "1";
+  readonly version: string;
+  readonly prepareFingerprint?: ChannelAdapter["prepareFingerprint"];
   readonly channel: string;
   readonly publicationType: string;
 
@@ -300,18 +307,30 @@ export class ExtensionChannelAdapter implements ChannelAdapter {
     private readonly options: {
       resolveClient(connectionId: string): Promise<ExtensionChannelClient>;
       dispatcher: ExtensionDeliveryDispatcher;
+      weixinArticlePreparation?: WeixinArticlePreparation;
     },
   ) {
     this.id = spec.id;
+    this.version = spec.id === ChannelId.WeixinWeb ? "2" : "1";
     this.channel = spec.id;
     this.publicationType = spec.publicationType;
+    const preparation = options.weixinArticlePreparation;
+    if (spec.id === ChannelId.WeixinWeb && preparation?.prepareFingerprint) {
+      this.prepareFingerprint = preparation.prepareFingerprint.bind(preparation);
+    }
   }
 
   async prepare(
     contentPackage: ContentPackage,
-    _destination: PublicationDestination,
-    _account: ChannelAccount,
+    destination: PublicationDestination,
+    account: ChannelAccount,
+    context: Parameters<ChannelAdapter["prepare"]>[3],
   ): Promise<PreparedPublicationInput> {
+    if (this.channel === ChannelId.WeixinWeb) {
+      const preparation = this.options.weixinArticlePreparation;
+      if (!preparation) throw new Error("公众号网页版尚未配置图文排版");
+      return preparation.prepare(contentPackage, destination, account, context);
+    }
     const cover = pickCoverAsset(contentPackage);
     const markdown = renderPackageMarkdown(contentPackage);
     const renderedHtml = renderPackageHtml(contentPackage);
@@ -453,6 +472,19 @@ export class ExtensionChannelAdapter implements ChannelAdapter {
       now: context.now(),
     });
 
+    if (delivery.status === ExtensionDeliveryStatus.Succeeded && delivery.receipt) {
+      return delivery.receipt;
+    }
+    if (delivery.status === ExtensionDeliveryStatus.Failed) {
+      if (delivery.receipt) return delivery.receipt;
+      return {
+        status: PublicationTargetStatus.Failed,
+        publishedAt: context.now().toISOString(),
+        message: delivery.error ?? "此前的扩展同步任务已失败，未重新入队。",
+        metadata: { deliveryId: delivery.id },
+      };
+    }
+
     return {
       status: PublicationTargetStatus.PendingExecutor,
       externalId: delivery.id,
@@ -474,6 +506,7 @@ export class ExtensionChannelAdapter implements ChannelAdapter {
 export function createExtensionChannelRegistrations(options: {
   resolveClient(connectionId: string): Promise<ExtensionChannelClient>;
   dispatcher: ExtensionDeliveryDispatcher;
+  weixinArticlePreparation?: WeixinArticlePreparation;
 }): ChannelRegistration[] {
   return EXTENSION_CHANNEL_SPECS.map((spec) => {
     const definition: ChannelDefinition = {
@@ -499,6 +532,9 @@ export function createExtensionChannelRegistrations(options: {
         ],
         optionalArtifacts: ["cover", "content-images"],
         publisherTools: [BROWSER_EXTENSION_TOOL],
+        ...(spec.id === ChannelId.WeixinWeb
+          ? { layout: WEIXIN_ARTICLE_PROFILE.definition.layout }
+          : {}),
       },
       `生成适用于${spec.name}扩展同步的内容载荷。`,
     );

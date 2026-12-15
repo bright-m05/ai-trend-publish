@@ -51,6 +51,27 @@ export const BUILT_IN_WRITING_STYLES: readonly WritingStyle[] = [
     updatedAt: BUILT_IN_TIMESTAMP,
   },
   {
+    id: "preset:cn-sports-hotspots",
+    name: "体育热点 · 赛果先行",
+    description:
+      "适合中国体育赛事快报、国字号动态和赛场争议核查。先交代已证实的结果，再解释关键转折。",
+    enabled: true,
+    builtIn: true,
+    rules: {
+      register: "editorial",
+      sentenceRhythm: "short",
+      structure: "scannable-sections",
+      emojiDensity: "none",
+      lengthTarget: "medium",
+      titlePattern: "用球队、运动员或赛事名加已核实的赛果或回应，赛前消息注明阶段",
+      guidance:
+        "首段交代赛事阶段、对阵、赛果或官方回应；比分明确主客或双方顺序。正文按关键转折、影响与下一场看点推进。区分北京时间、赛事阶段和对阵，赛程未定就如实说明。争议优先引用赛事方或协会原话，区分事实与评论，不编造名单、伤停、比分或转会。",
+    },
+    revision: 1,
+    createdAt: BUILT_IN_TIMESTAMP,
+    updatedAt: BUILT_IN_TIMESTAMP,
+  },
+  {
     id: "preset:xiaohongshu-card",
     name: "小红书口语图文",
     description: "口语自然、短句强节奏、适合卡片式分段与重点提炼。",

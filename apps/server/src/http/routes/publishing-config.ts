@@ -8,6 +8,7 @@ import {
   extractWritingStyleSchema,
   objectIdParam,
   PublicationLayoutMode,
+  publicationLayoutTemplateChannel,
   saveChannelAccountSchema,
   saveWritingStyleSchema,
   testChannelAccountSchema,
@@ -253,7 +254,8 @@ const listChannelTemplates = factory.createHandlers(
     assertTemplateCapability(runtime, query.channel, query.publicationType);
     const templates = (await runtime.workspace.list(WorkspaceKind.ChannelTemplate)).filter(
       (template) =>
-        template.channel === query.channel && template.publicationType === query.publicationType,
+        template.channel === publicationLayoutTemplateChannel(query.channel) &&
+        template.publicationType === query.publicationType,
     );
     return c.json(paginate(templates, query.page, query.pageSize));
   },
@@ -584,7 +586,7 @@ async function validateStoredLayouts(
     if (
       !template ||
       !template.enabled ||
-      template.channel !== channel ||
+      template.channel !== publicationLayoutTemplateChannel(channel) ||
       template.publicationType !== publicationType ||
       !versionValid
     ) {
@@ -637,7 +639,10 @@ function assertTemplateCapability(
   if (!profile.layout || profile.layout.templateKind !== WEIXIN_LAYOUT_TEMPLATE_KIND) {
     throw new HttpError("该渠道发布类型不支持排版模板", 400);
   }
-  if (channel !== ChannelId.WeixinOfficialAccount || publicationType !== "article") {
+  if (
+    publicationLayoutTemplateChannel(channel) !== ChannelId.WeixinOfficialAccount ||
+    publicationType !== "article"
+  ) {
     throw new HttpError("第一版仅支持微信公众号图文模板", 400);
   }
 }

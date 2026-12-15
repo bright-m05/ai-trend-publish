@@ -185,10 +185,68 @@ export class DrizzleExecutorStore implements ExecutorStore {
       .from(publishDeliveries)
       .where(eq(publishDeliveries.idempotencyKey, input.idempotencyKey))
       .get();
+    const timestamp = (input.now ?? new Date()).toISOString();
     if (existing) {
+      // Only replay failures that occurred before the editor save.
+      const error = existing.error?.toLowerCase();
+      const previousTarget = existing.payload.targetAccount;
+      const target = input.payload.targetAccount;
+      const slotRebound =
+        existing.receipt?.metadata?.errorCode === "ACCOUNT_MISMATCH" &&
+        (error?.startsWith("本机保险库中未找到") || error?.includes("not found in local vault.")) &&
+        Boolean(
+          previousTarget?.slotId &&
+          target?.slotId &&
+          previousTarget.slotId !== target.slotId &&
+          previousTarget.platformUserId &&
+          previousTarget.platformUserId === target.platformUserId,
+        );
+      if (
+        existing.status === ExtensionDeliveryStatus.Failed &&
+        existing.payload.draftOnly &&
+        input.payload.draftOnly &&
+        !existing.receipt?.externalId &&
+        (slotRebound ||
+          error?.includes("tabs cannot be edited right now") ||
+          error?.startsWith("the browser tab strip is busy.") ||
+          error?.startsWith("浏览器标签栏仍被占用。") ||
+          (existing.receipt?.metadata?.errorCode === "EDITOR_NOT_FOUND" &&
+            ((existing.channel === "weixin-web" &&
+              (error === "请先在微信公众平台扫码登录，并确保打开图文编辑页后重试" ||
+                error ===
+                  "sign in to the wechat official accounts platform by qr code first, make sure the article editor page is open, then try again")) ||
+              error === "正文或草稿保存按钮尚未就绪，请检查编辑页后重试。" ||
+              error ===
+                "the body or draft button was not ready. check the editor before retrying.")))
+      ) {
+        const requeued = this.db
+          .update(publishDeliveries)
+          .set({
+            status: ExtensionDeliveryStatus.Pending,
+            jobId: input.jobId,
+            executorConnectionId: input.executorConnectionId,
+            accountName: input.accountName ?? null,
+            payload: input.payload,
+            prepared: input.prepared,
+            receipt: null,
+            error: null,
+            leaseUntil: null,
+            updatedAt: timestamp,
+          })
+          .where(
+            and(
+              eq(publishDeliveries.id, existing.id),
+              eq(publishDeliveries.status, ExtensionDeliveryStatus.Failed),
+              eq(publishDeliveries.updatedAt, existing.updatedAt),
+            ),
+          )
+          .returning()
+          .get();
+        if (requeued) return toDeliveryRecord(requeued);
+        return (await this.getDelivery(existing.id)) ?? toDeliveryRecord(existing);
+      }
       return toDeliveryRecord(existing);
     }
-    const timestamp = (input.now ?? new Date()).toISOString();
     const id = `delivery_${crypto.randomUUID().replaceAll("-", "").slice(0, 20)}`;
     this.db
       .insert(publishDeliveries)

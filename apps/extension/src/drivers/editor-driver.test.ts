@@ -94,8 +94,12 @@ describe("editor-inject browser delivery", () => {
     vi.useRealTimers();
   });
 
-  test("recovers a removed frame and an authenticated redirect, then waits for the new editor and images", async () => {
+  test("recovers a locked tab strip and an authenticated redirect, then saves exactly once", async () => {
     const { state, execute, reply, chrome, phases, checkpoints } = browserFixture();
+    const locked = new Error("Tabs cannot be edited right now (user may be dragging a tab).");
+    chrome.tabs.create.mockRejectedValueOnce(locked);
+    chrome.tabs.update.mockRejectedValueOnce(locked);
+    chrome.tabs.remove.mockRejectedValueOnce(locked);
     const fetcher = vi
       .fn<typeof fetch>()
       .mockResolvedValue(htmlResponse(home, "user_name: 'account-a'"));
@@ -140,7 +144,8 @@ describe("editor-inject browser delivery", () => {
     await vi.runAllTimersAsync();
     await result;
     expect(chrome.tabs.create.mock.calls[0]?.[0].url).toContain("&token=42");
-    expect(chrome.tabs.update).toHaveBeenCalledOnce();
+    expect(chrome.tabs.update).toHaveBeenCalledTimes(2);
+    expect(chrome.tabs.remove).toHaveBeenCalledTimes(2);
     expect(chrome.tabs.remove).toHaveBeenCalledWith(42);
     expect(phases()).toEqual([
       "probe",
@@ -158,7 +163,7 @@ describe("editor-inject browser delivery", () => {
 
     const duplicate = await weixinWebDriver.publish(context);
     expect(duplicate).toMatchObject({ externalId: "812" });
-    expect(chrome.tabs.create).toHaveBeenCalledOnce();
+    expect(chrome.tabs.create).toHaveBeenCalledTimes(2);
   });
 
   test("uses a fresh document after reload between probe and write, without skipping login/account checks", async () => {

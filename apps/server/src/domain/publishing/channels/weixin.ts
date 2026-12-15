@@ -134,7 +134,7 @@ export class WeixinChannelAdapter implements ChannelAdapter {
       packageId: contentPackage.id,
       packageChecksum: contentPackage.checksum,
       destinationId: destination.id,
-      channel: this.channel,
+      channel: destination.channel,
       publicationType,
       profileVersion: WEIXIN_ARTICLE_PROFILE.definition.version,
       payload,

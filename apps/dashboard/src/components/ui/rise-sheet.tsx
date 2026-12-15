@@ -93,7 +93,7 @@ export function RiseSheet({
   useEffect(() => {
     if (!open || !isTop) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !escapeDisabled) {
+      if (event.key === "Escape" && !escapeDisabled && !event.defaultPrevented) {
         event.preventDefault();
         onCloseRef.current();
       }

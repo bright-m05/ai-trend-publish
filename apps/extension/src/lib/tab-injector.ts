@@ -27,8 +27,24 @@ export async function openAndWaitForTab(
   return await chrome.tabs.get(tabId);
 }
 
+// Chromium rejects tab mutations before applying them while the tab strip is locked.
+export async function retryTabMutation<T>(mutate: () => Promise<T>): Promise<T> {
+  const backoffs = [250, 500, 1000, 1500, 2000];
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await mutate();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!message.toLowerCase().includes("tabs cannot be edited right now")) throw error;
+      const backoff = backoffs[attempt];
+      if (backoff === undefined) throw new Error(t("lib.tabStripBusy"), { cause: error });
+      await delay(backoff);
+    }
+  }
+}
+
 export async function openPlatformTab(url: string, active = false): Promise<number> {
-  const { id } = await chrome.tabs.create({ url, active });
+  const { id } = await retryTabMutation(() => chrome.tabs.create({ url, active }));
   if (id === undefined) throw new Error(t("lib.platformTabFailed"));
   return id;
 }

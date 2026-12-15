@@ -41,6 +41,11 @@ export const ChannelId = {
 } as const;
 export type ChannelId = ValueOf<typeof ChannelId>;
 
+/** Both official-account transports share the same WeChat article template catalog. */
+export function publicationLayoutTemplateChannel(channel: string): string {
+  return channel === ChannelId.WeixinWeb ? ChannelId.WeixinOfficialAccount : channel;
+}
+
 export const ChannelGroup = {
   Blog: "blog",
   Community: "community",
